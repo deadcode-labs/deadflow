@@ -5,12 +5,14 @@ import { existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { init } from './init.ts'
 import { root } from './run.ts'
 import { serve } from '../viewer/server.ts'
 import { ask, cancel, clean, decide, describe, events, resume, runs, saved, state } from './state.ts'
 
 const usage = `usage: deadflow [COMMAND]
   deadflow                          the runs, the newest first
+  deadflow init [REPO]              prepare a project: write its .deadflow folder and try it
   deadflow new [REPO] "REQUEST"     start a run; REPO is this folder if left out
   deadflow status ID [--full]       what tests, review and QA said, and what comes next
   deadflow watch [ID]               follow a run; Ctrl-C stops watching, not the run
@@ -105,11 +107,36 @@ async function approve(id: string, given?: string) {
   return name === 'done' ? 0 : 1
 }
 
+async function prepare(folder: string) {
+  // Ctrl-C has to remove what is being tried before leaving.
+  const stop = new AbortController(), abort = () => stop.abort(Error('stopped; nothing was changed'))
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(s, abort)
+  let r
+  try { r = await init(resolve(folder), stop.signal, line => print(`${new Date().toTimeString().slice(0, 8)}  ${line}`)) }
+  catch (e) { throw stop.signal.aborted ? stop.signal.reason : e }
+  const list = (title: string, lines: string[]) => { if (lines.length) print(`\n${title}\n${lines.map(l => '  ' + l.trim().replaceAll('\n', '\n  ')).join('\n')}`) }
+  print(`\n${r.existing ? 'It already had a .deadflow folder, which was tried and not changed' : `Written in ${r.repo}, not committed`}: ${r.problem ? 'IT DOES NOT WORK YET' : 'it works'}.`)
+  if (r.summary) print(r.summary)
+  if (!r.existing) list('Files', r.files)
+  list('Tried', r.tried ? [r.tried] : [])
+  list('What is wrong', r.problem ? [r.problem.slice(-3000)] : [])
+  list('You should know', [...r.missing, ...(r.dirty ? ['Your uncommitted changes were not included: DeadFlow works from the last commit.'] : [])])
+  list('Next', r.problem ? [`Fix it and try again with: deadflow init '${r.repo}'`]
+    : [...(r.existing ? [] : ['Look at the files.']), `git -C '${r.repo}' add .deadflow && git -C '${r.repo}' commit -m "Configure DeadFlow" -- .deadflow`, `deadflow new '${r.repo}' "WHAT YOU WANT"`])
+  return r.problem ? 1 : 0
+}
+
 async function main([command, ...args]: string[]): Promise<number> {
   const upTo = (most: number, least = 0) => { if (args.length > most || args.length < least) throw new Usage() }
   switch (command) {
     case undefined: case 'list': upTo(0); list(); return 0
     case 'help': case '-h': case '--help': print(usage); return 0
+    case 'init': {
+      upTo(1)
+      const [folder = '.'] = args
+      if (!existsSync(folder) || !statSync(folder).isDirectory()) throw Error(`there is no folder ${folder}`)
+      return prepare(folder)
+    }
     case 'new': {
       upTo(2, 1)
       const [repo, request] = args.length === 2 ? args : ['.', args[0]]

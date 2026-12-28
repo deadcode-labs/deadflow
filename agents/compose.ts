@@ -1,9 +1,9 @@
 // Runs a project's own services with Docker Compose, under a name of this run only: its networks, data and images are nobody else's.
 import { spawn } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 
 export type Services = { /** Compose project name. */ name: string, /** The project's .deadflow, from the commit the run starts from. */ flow: string, file: string,
@@ -70,4 +70,40 @@ net.createServer(a => { const b = net.connect(${port}, ${JSON.stringify(app)}); 
     networks: { [door]: {} }
   }))
   return { ...s, extra, url: `http://localhost:${free}` }
+}
+
+export const dockerAnswers = (signal: AbortSignal) => new Promise<boolean>(done => {
+  const child = spawn(docker, ['version'], { stdio: 'ignore', signal, timeout: 15_000, env: { HOME: homedir(), PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin' } })
+  child.on('error', () => done(false)).on('close', code => done(code === 0))
+})
+const plain = new Set(['image', 'build', 'command', 'entrypoint', 'environment', 'healthcheck', 'depends_on', 'networks', 'profiles', 'init', 'tmpfs', 'volumes', 'working_dir',
+  'user', 'restart', 'stop_signal', 'stop_grace_period', 'hostname', 'expose', 'platform', 'labels', 'read_only', 'shm_size', 'ulimits', 'mem_limit', 'cpus', 'pull_policy'])
+const buildable = new Set(['context', 'dockerfile', 'dockerfile_inline', 'target', 'args'])
+/** What a Compose file nobody has looked at yet asks from this Mac beyond containers of its own, or nothing. Only known keys are let through. */
+export async function confined(s: Services, signal: AbortSignal): Promise<string | undefined> {
+  // These bring in other files, and what they bring no longer shows below.
+  const text = readFileSync(join(s.flow, s.file), 'utf8'), brings = text.match(/\b(env_file|extends|include)\b/)
+  // YAML can also write a letter as an escape, or a word in two lines, which would hide those names.
+  if (/\\[xuU]|\w\\\r?\n/.test(text)) return 'it cannot use escapes such as \\x or \\u, nor break a word with a backslash'
+  if (brings) return `it cannot use "${brings[1]}"`
+  const r = await compose(s, ['--profile', '*', 'config', '--format', 'json'], { signal })
+  signal.throwIfAborted()
+  if (r.code) return 'Compose cannot read it: ' + r.err.slice(-1000)
+  type Volume = { type: string, source?: string }
+  type Service = Record<string, unknown> & { build?: Record<string, string>, volumes?: Volume[] }
+  const { services = {}, networks = {}, volumes = {}, ...others } = JSON.parse(r.out) as { services?: Record<string, Service>, networks?: Record<string, object>, volumes?: Record<string, object> }
+  const roots = [s.flow, s.checkout].map(f => realpathSync(f))
+  // Where it really is: the project can have links to other places.
+  const ours = (path: string) => { try { const real = realpathSync(path); return roots.some(f => real === f || real.startsWith(f + sep)) } catch { return false } }
+  const given = (o: object) => Object.entries(o).filter(([, v]) => v !== null && v !== false).map(([k]) => k)
+  for (const key of given(others)) if (key !== 'name' && !key.startsWith('x-')) return `it cannot use "${key}"`
+  for (const [kind, all, known] of [['network', networks, ['name', 'internal', 'ipam']], ['volume', volumes, ['name']]] as const)
+    for (const [name, o] of Object.entries(all)) for (const key of given(o ?? {})) if (!(known as readonly string[]).includes(key)) return `the ${kind} ${name} cannot use "${key}"`
+  for (const [name, service] of Object.entries(services)) {
+    for (const key of given(service)) if (!plain.has(key)) return `the service ${name} cannot use "${key}"`
+    for (const key of given(service.build ?? {})) if (!buildable.has(key)) return `the build of ${name} cannot use "${key}"`
+    if (service.build && !ours(service.build.context ?? '')) return `the service ${name} has to build from DEADFLOW_CHECKOUT or DEADFLOW_PROJECT`
+    if (service.build && !service.build.dockerfile_inline && !ours(resolve(service.build.context, service.build.dockerfile ?? 'Dockerfile'))) return `the Dockerfile of ${name} has to be a file in DEADFLOW_CHECKOUT or DEADFLOW_PROJECT`
+    if (service.volumes?.some(v => !['volume', 'tmpfs'].includes(v.type))) return `the service ${name} cannot mount folders of the Mac`
+  }
 }

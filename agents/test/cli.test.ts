@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -122,5 +122,36 @@ describe('cli', { concurrency: 5 }, () => {
     assert.ok(!t.has(id, 'decision.returned'))
     const out = await t.ok('status', id.slice(0, 6))
     assert.match(out, /red \[2Jtext/); assert.ok(!out.includes('\x1b'))
+  })
+
+  it('init writes only .deadflow, corrects it until it works, and leaves the commit to the person', async () => {
+    const t = setup({ FAKE_SETUP: 'merges', FAKE: 'try:failed' }, null)
+    git(t.source, 'remote', 'add', 'origin', 'git@github.com:someone/thing.git')
+    const head = git(t.source, 'rev-parse', 'HEAD'), out = await t.ok('init', t.source)
+    assert.match(out, /it works\./); assert.match(out, /3 tests passed/); assert.match(out, /a signature/); assert.match(out, /\.deadflow\/flow\.json/)
+    // First a delivery that is not Claude's to choose, then the failure of the tests.
+    assert.match(readFileSync(join(t.root, 'setup.txt'), 'utf8'), /^<>\n<"delivery" has to be exactly .*>\n<error: no such module>\n$/)
+    assert.deepEqual(JSON.parse(readFileSync(join(t.source, '.deadflow/flow.json'), 'utf8')).delivery, { kind: 'pull-request', repository: 'someone/thing' })
+    assert.ok(statSync(join(t.source, '.deadflow/check')).mode & 0o100)
+    assert.equal(git(t.source, 'status', '--porcelain'), '?? .deadflow/'); assert.equal(git(t.source, 'rev-parse', 'HEAD'), head)
+    // The second time it only tries what is there, with no model.
+    writeFileSync(join(t.source, '.deadflow/qa.md'), 'Mine.\n')
+    assert.match((await t.exec('/usr/bin/env', ['FAKE=', t.command, 'init', t.source])).out, /tried and not changed: it works/)
+    assert.equal(readFileSync(join(t.source, '.deadflow/qa.md'), 'utf8'), 'Mine.\n')
+    assert.equal(readFileSync(join(t.root, 'setup.txt'), 'utf8').split('\n').length, 4)
+  })
+
+  it('init says so when it cannot make it work', async () => {
+    const unfit = setup({ FAKE_SETUP: 'unfit' }, null)
+    await unfit.refuses(/cannot work on this project as it is: it is a poem/, 'init', unfit.source)
+    assert.ok(!existsSync(join(unfit.source, '.deadflow')))
+    for (const [env, why, tries] of [[{ FAKE: 'try:stuck' }, /Docker is not running/, 1], [{ FAKE_SETUP: 'broken' }, /its own tests fail/, 1],
+      [{ FAKE: Array(5).fill('try:failed').join() }, /no such module/, 5]] as const) {
+      const t = setup(env as Record<string, string>, null), r = await t.run('init', t.source)
+      assert.equal(r.code, 1, r.out); assert.match(r.out, /DOES NOT WORK YET/); assert.match(r.out, why)
+      assert.equal(readFileSync(join(t.root, 'setup.txt'), 'utf8').match(/^</gm)!.length, tries)
+      assert.ok(existsSync(join(t.source, '.deadflow/flow.json')))
+    }
+    await unfit.refuses(/not a Git repository/, 'init', unfit.root)
   })
 })

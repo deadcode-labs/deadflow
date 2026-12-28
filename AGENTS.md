@@ -19,6 +19,7 @@ Each fact lives in one of them; link to it from the others. `notes/` and `work/`
 | `core/main.blood`, `core/log.blood` | The engine's process, saving and recovering the log, human decisions, hooks and cancelling. |
 | `core/gate.blood`, `core/tests.blood` | Integration rules by commit, and verification of the model. |
 | `agents/flow.ts`, `agents/project.ts` | Orchestration from the log, and validation of `.deadflow/flow.json` from the starting commit. |
+| `agents/init.ts` | `deadflow init`: writing the `.deadflow/` of a project in a copy, trying it and handing it over. |
 | `agents/real.ts`, `agents/claude.ts`, `agents/codex.ts` | Instructions, running the models and working out the verdict. Claude analyzes and develops. Codex reviews and does QA. |
 | `agents/kinds.ts`, `agents/compose.ts`, `agents/api-tools.ts` | Tests and QA on the version under test, for each kind of project. |
 | `agents/tools.ts`, `agents/kymo.ts`, `agents/simulator.ts` | What the tester uses: the tools DeadFlow brings, those a project declares, a private browser and a simulator of the run. |

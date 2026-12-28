@@ -34,6 +34,8 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 
 **The project describes itself.** Its configuration is committed with its code and read from the starting commit, so an agent cannot change how it is judged.
 
+**A model can write the configuration, but not settle it.** `deadflow init` proves it by running it, fixes the checks and the delivery in code, and leaves the commit to a person. Whatever says how the work is judged is read by someone first.
+
 **The project chooses its QA tool.** DeadFlow prepares the result and hands it to an MCP server. Fingertip and Kymo are the same kind of data that a project can [declare for another](configuration.md#another-tool-for-qa). With the ones it brings, DeadFlow also checks in the calls that the tester used this result and no other. With another it can only check that something was done. A project whose product is itself such a server can hand over its own version, next to the one that drives its window.
 
 **Hooks only watch.** If one fails or is slow, the run goes on. Answers come in through another way.
