@@ -6,9 +6,9 @@ import { cleanEnv, codexBinary, probeCodex } from './accounts.ts'
 
 export type ToolCall = { server: string, tool: string, arguments: any, status: string, result?: any, error?: any }
 /** An MCP server started for this turn alone. */
-export type Server = { name: string, command: string, args: string[], tools: string[] }
+export type Server = { name: string, command: string, args: string[], /** Without it, all it offers. */ tools?: string[] }
 export type Turn = { cwd: string, prompt: string, schema: object, /** Prefix for the files this turn leaves. */ save: string,
-  /** Read-only commands, or only the tools of one server. */ access: 'read' | Server, minutes: number, signal: AbortSignal }
+  /** Read-only commands, or only the tools of these servers. */ access: 'read' | Server[], minutes: number, signal: AbortSignal }
 const model = 'gpt-6.2-sol'
 
 export async function codex<T>({ cwd, prompt, schema, save, access, minutes, signal }: Turn) {
@@ -19,8 +19,8 @@ export async function codex<T>({ cwd, prompt, schema, save, access, minutes, sig
   const off = ['apps', 'plugins', 'hooks', 'multi_agent', 'memories', ...(access === 'read' ? [] : ['shell_tool', 'unified_exec'])]
   const config = ['forced_login_method="chatgpt"', 'model_provider="openai"', 'approval_policy="never"', 'web_search="disabled"',
     'project_doc_max_bytes=0', 'model_reasoning_effort="medium"', 'features.skip_host_skill_discovery=true',
-    ...(access === 'read' ? [] : [`command=${JSON.stringify(access.command)}`, `args=${JSON.stringify(access.args)}`, `enabled_tools=${JSON.stringify(access.tools)}`,
-      'default_tools_approval_mode="approve"', 'tool_timeout_sec=240'].map(c => `mcp_servers.${access.name}.${c}`))]
+    ...(access === 'read' ? [] : access.flatMap(s => [`command=${JSON.stringify(s.command)}`, `args=${JSON.stringify(s.args)}`, ...(s.tools ? [`enabled_tools=${JSON.stringify(s.tools)}`] : []),
+      'default_tools_approval_mode="approve"', 'tool_timeout_sec=240'].map(c => `mcp_servers.${s.name}.${c}`)))]
   const child = spawn(binary, ['exec', '--ephemeral', '--no-subagents', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check',
     '--json', '-s', 'read-only', '-m', model, '-C', cwd, '--output-schema', save + '.schema.json', '-o', save + '.answer.json',
     ...off.flatMap(f => ['--disable', f]), ...config.flatMap(c => ['-c', c]), '-'], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })

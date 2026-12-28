@@ -123,7 +123,7 @@ Be honest about reach and harm: a rare, minor defect will be shown to the person
 
   async qa(c, a, commit) {
     const result = await withBench(c, commit, async bench => {
-      const r = await codex<Answer>({ cwd: bench.cwd, access: bench.server, save: join(c.out, `qa-${commit.slice(0, 8)}`), minutes: 15,
+      const r = await codex<Answer>({ cwd: bench.cwd, access: bench.servers, save: join(c.out, `qa-${commit.slice(0, 8)}`), minutes: 15,
         signal: c.signal, schema: verdictSchema, prompt:
         asked(c) + `You are the tester. The project is ${c.project.about}
 A new build is running or ready to open; you have not seen its code. Find out, by using it, whether the request is solved.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
@@ -32,11 +33,11 @@ printf '#!/bin/sh\\ntrue\\n' > "$app/MacOS/Cup"
 chmod +x "$app/MacOS/Cup"
 ${extra}
 `
-  const pack = (version = 'a'.repeat(40), to = target) => {
+  const pack = (version = 'a'.repeat(40), to = target, short = false) => {
     const work = mkdtempSync(join(root, 'work-')), checkout = join(work, 'checkout')
     mkdirSync(checkout)
     writeFileSync(join(checkout, 'pack'), script, { mode: 0o755 })
-    return packageApp(exec, checkout, 'pack', to, id, version)
+    return packageApp(exec, checkout, 'pack', to, id, version, false, short)
   }
   return { root, id, target, pack }
 }
@@ -60,11 +61,56 @@ s.listen(0, '127.0.0.1', () => { console.log('the network is on'); s.close() })`
   assert.equal(readFileSync(own, 'utf8'), 'mine')
 })
 
+test('a project that asks for the network gets it, and still not the files or the sockets of others', async t => {
+  const root = folder(t), checkout = join(root, 'work/checkout'), own = join(root, 'own.txt'), taken = join(mkdtempSync('/tmp/deadflow-test-'), 's')
+  t.after(() => rmSync(dirname(taken), { recursive: true, force: true }))
+  mkdirSync(checkout, { recursive: true })
+  writeFileSync(own, 'mine')
+  const others = net.createServer(s => s.end()).listen(taken)
+  t.after(() => others.close())
+  writeFileSync(join(checkout, 'try.mjs'), `import fs from 'node:fs'
+import net from 'node:net'
+import { join } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+const code = f => { try { f(); return 'ok' } catch (e) { return e.code } }
+const opens = where => new Promise(done => { const s = net.connect(where, () => { s.destroy(); done('ok') }); s.on('error', e => done(e.code)) })
+const serves = where => new Promise(done => { const s = net.createServer(c => c.end()); s.on('error', e => done(e.code))
+  s.listen(where, async () => { const r = await opens(typeof where === 'string' ? where : s.address()); s.close(); done(r) }) })
+console.log([code(() => fs.readFileSync(${JSON.stringify(own)})), await serves({ port: 0, host: '127.0.0.1' }), await serves(join(homedir(), 's')), await opens(${JSON.stringify(taken)})].join())`)
+  const isolated = await isolation(exec, checkout, true)
+  const result = await isolated.run(checkout, [process.execPath, 'try.mjs']).finally(isolated.clean)
+  assert.equal(result.output.trim(), 'EPERM,ok,ok,EPERM', result.error)
+})
+
+test("in the system's temporary folder, only what Swift's tools create for themselves can be written", async t => {
+  const checkout = join(folder(t), 'checkout')
+  mkdirSync(checkout)
+  const isolated = await isolation(exec, checkout)
+  t.after(isolated.clean)
+  const inside = async (name: string) => (await isolated.run(checkout, ['/bin/sh','-c',
+    `d=$(/usr/bin/getconf DARWIN_USER_TEMP_DIR); d=\${d%/}; case $d in */deadflow-*) d=\${d%/deadflow-*};; esac; mkdir "$d/$1" && rmdir "$d/$1"`, 'sh', name])).ok
+  assert.equal(await inside('TemporaryDirectory.' + process.pid), true)
+  assert.equal(await inside('deadflow-other-' + process.pid), false)
+})
+
 test('a cancelled program ends with everything it started', async () => {
   const stop = new AbortController()
   const running = executor(stop.signal)('/', '/bin/sh', ['-c', 'sleep 30 & wait'])
   setTimeout(() => stop.abort(), 200)
   await assert.rejects(running, /stopped/)
+})
+
+test('a long report starts with the tests that failed', async t => {
+  const checkout = join(folder(t), 'checkout')
+  mkdirSync(checkout)
+  const failed = '✘ Test uno() recorded an issue at Sample.swift:4:3: Expectation failed'
+  const passed = Array.from({ length: 400 }, (_, i) => `✔ Test number${i}() passed after 0.1 seconds.`).join('\n')
+  const output = [failed, passed, 'x'.repeat(6000), '✘ Test run with 401 tests failed after 9 seconds with 1 issue.'].join('\n')
+  const fake: Exec = async (cwd, command, args) => command.endsWith('getconf') ? exec(cwd, command, args) : { ok: false, output, error: '' }
+  const suite = await checkSuite(fake, checkout)
+  assert.ok(suite.output.startsWith(failed))
+  assert.ok(suite.output.length < 5300 && !suite.output.includes('number7()'))
+  assert.match(suite.output, /401 tests failed/)
 })
 
 test('only a named failure is blamed on the code', async t => {
@@ -86,6 +132,9 @@ test('only a named failure is blamed on the code', async t => {
     ['code', 'Sample.swift:4: error: -[SampleTests.Older testUno] : XCTAssertEqual failed'],
     ['missing', 'error: Could not find Package.swift in this directory']]
   for (const [expected, output] of cases) assert.equal(await cause(output), expected, output)
+  // What macOS says about its own fonts is not the reason, however much of it there is.
+  const fonts = 'sandbox_extension_issue_file failed for /System/Library/Fonts: 1 (Operation not permitted)\n'.repeat(200)
+  assert.equal(await cause(fonts + issue('uno()', 'Expectation failed')), 'code')
   assert.equal(await cause('Build complete!', true), 'missing')
   assert.equal(await cause('Test run with 3 tests passed after 0.1 seconds.', true), undefined)
 })
@@ -100,6 +149,16 @@ describe('packaging', { concurrency: true }, () => {
     execFileSync('/usr/bin/codesign', ['--verify', '--strict', app!], { stdio: 'ignore' })
     const other = await pack('b'.repeat(40), join(root, 'apps/two'))
     assert.notEqual(value(other.app!, 'CFBundleIdentifier'), value(app!, 'CFBundleIdentifier'))
+  })
+  test('an app that needs it knows its data by a path short enough for a socket', async t => {
+    const { target, pack } = project(t), { app, home } = await pack(undefined, target, true)
+    t.after(() => unlinkSync(home!))
+    assert.equal(value(app!, 'LSEnvironment.HOME'), home)
+    assert.equal(realpathSync(home!), realpathSync(join(target, 'datos')))
+    assert.ok(join(home!, 'Library/Application Support/Program/agents-0123456789ab.sock').length <= 103)
+    unlinkSync(home!)
+    assert.equal((await pack(undefined, target, true)).home, home)
+    assert.ok(existsSync(home!))
   })
   test('an app that is missing, damaged or signed again is prepared again and keeps its data', async t => {
     const { target, pack } = project(t)
@@ -119,6 +178,7 @@ describe('packaging', { concurrency: true }, () => {
   })
   test('an app that cannot run or points outside itself is refused', async t => {
     for (const [extra, problem] of [['chmod -x "$app/MacOS/Cup"', /permission to run/], ['ln -s /etc/hosts "$app/link"', /cannot be opened/],
+      ['echo x > "$app/file"; ln -s "$app/file" "$app/link"', /cannot be opened/],
       [`mv "$2" "$2-real"; ln -s "$2-real" "$2"`, /cannot be opened/]] as const) {
       const { target, pack } = project(t, extra)
       await assert.rejects(pack(), problem)

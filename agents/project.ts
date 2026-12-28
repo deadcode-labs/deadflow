@@ -8,6 +8,8 @@ import { missing, type Tool } from './tools.ts'
 
 export type Check = 'tests' | 'review' | 'qa'
 export type Type = 'bug' | 'feature' | 'task'
+/** One tool or several; by its name, the one DeadFlow brings. */
+type Tools<Name> = Name | Tool | (Name | Tool)[]
 export type Project = {
   /** One sentence for the agents: what the project is. */ about: string
   /** Files with the project's conventions. */ read: string[]
@@ -15,11 +17,12 @@ export type Project = {
   flows: Record<Type, (Check | 'approval' | Check[])[]>
   tests: { kind: 'swift', folder: string } | { kind: 'compose', file: string, service: string } |
     { kind: 'script', /** Its exit code is the result. */ run: string }
+  /** Whether tests and packaging in the sandbox may use the network, this Mac's own services included. */ network?: boolean
   qa: { /** File in .deadflow with what the tester has to know; loaded, its content. */ guide: string } & (
-    { kind: 'mac-app', package: string, tool?: 'fingertip' | Tool } |
-    { kind: 'ios-app', package: string, /** Model of the simulator, as `simctl` calls it. */ device: string, tool?: 'fingertip' | Tool } |
-    { kind: 'web', file: string, /** Service that answers the browser. */ app: string, port: number, tool?: 'kymo' | Tool } |
-    { /** Whatever the script leaves in a folder, for a tool of the project. */ kind: 'build', package: string, tool: Tool } |
+    { kind: 'mac-app', package: string, tool?: Tools<'fingertip'> } |
+    { kind: 'ios-app', package: string, /** Model of the simulator, as `simctl` calls it. */ device: string, tool?: Tools<'fingertip'> } |
+    { kind: 'web', file: string, /** Service that answers the browser. */ app: string, port: number, tool?: Tools<'kymo'> } |
+    { /** Whatever the script leaves in a folder, for a tool of the project. */ kind: 'build', package: string, tool: Tool | Tool[] } |
     { kind: 'api', file: string, /** Service under test. */ app: string, /** Service that has Node, where the tester's scripts run. */ client: string,
       /** Services the tester may stop, to see what happens when they fail. */ can_stop: string[] })
   /** What happens once approved: a merge in the run's own clone, or a pull request into the branch the run started from. */
@@ -34,17 +37,21 @@ const flow = z.array(z.union([check, z.literal('approval'), z.array(check).min(1
   return f.length > 1 && f.at(-1) === 'approval' && new Set(all).size === all.length
 }, 'needs at least one check, none twice, and "approval" at the end')
 const names = z.array(z.string().regex(/^[\w-]+$/)).min(1)
-const own = z.strictObject({ name: service, command: z.string().startsWith('/', 'must be an absolute path'), args: z.array(z.string()), tools: names, acts: names, instructions: inside })
-  .refine((t: Tool) => t.acts.every(a => t.tools.includes(a)), '"acts" must be some of "tools"')
-const fingertip = z.union([z.literal('fingertip'), own]).optional()
+const own = z.strictObject({ name: service, command: z.string().startsWith('/', 'must be an absolute path'), args: z.array(z.string()), tools: names.optional(), acts: names.optional(), instructions: inside })
+  .refine((t: Tool) => !t.tools || !t.acts || t.acts.every(a => t.tools!.includes(a)), '"acts" must be some of "tools"')
+type Named = Tool | string
+const name = (tool: Named) => typeof tool === 'string' ? tool : tool.name
+const several = <T extends z.ZodType<Named>>(one: T) => z.union([one, z.array(one).min(1).refine(all => new Set(all.map(name)).size === all.length, 'has two tools with the same name')])
+const fingertip = several(z.union([z.literal('fingertip'), own])).optional()
 const schema = z.strictObject({
   about: text, read: z.array(inside), flows: z.strictObject({ bug: flow, feature: flow, task: flow }),
   tests: z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('swift'), folder: inside }),
     z.strictObject({ kind: z.literal('compose'), file: inside, service }), z.strictObject({ kind: z.literal('script'), run: inside })]),
+  network: z.boolean().optional(),
   qa: z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('mac-app'), guide: inside, package: inside, tool: fingertip }),
     z.strictObject({ kind: z.literal('ios-app'), guide: inside, package: inside, device: text, tool: fingertip }),
-    z.strictObject({ kind: z.literal('web'), guide: inside, file: inside, app: service, port: z.int().min(1).max(65535), tool: z.union([z.literal('kymo'), own]).optional() }),
-    z.strictObject({ kind: z.literal('build'), guide: inside, package: inside, tool: own }),
+    z.strictObject({ kind: z.literal('web'), guide: inside, file: inside, app: service, port: z.int().min(1).max(65535), tool: several(z.union([z.literal('kymo'), own])).optional() }),
+    z.strictObject({ kind: z.literal('build'), guide: inside, package: inside, tool: several(own) }),
     z.strictObject({ kind: z.literal('api'), guide: inside, file: inside, app: service, client: service, can_stop: z.array(service) })]),
   delivery: z.union([z.literal('merge'), z.strictObject({ kind: z.literal('pull-request'),
     repository: z.string().regex(/^[A-Za-z0-9][\w-]*\/[\w.-]+$/, 'must be OWNER/NAME on GitHub') })])
@@ -62,10 +69,14 @@ export function load(repo: string, commit = 'HEAD'): Project {
   const project: Project = result.data
   for (const part of [project.tests, project.qa]) if ('file' in part) show(part.file)
   const qa = { ...project.qa, guide: show(project.qa.guide) }
-  if ('tool' in qa && typeof qa.tool === 'object') {
-    qa.tool = { ...qa.tool, instructions: show(qa.tool.instructions) }
-    const absent = missing(qa.kind, qa.tool)
-    if (absent) throw Error(`.deadflow/flow.json: the tool ${qa.tool.name} names {${absent}}, which QA of the kind ${qa.kind} does not have`)
+  if ('tool' in qa && qa.tool) {
+    const { kind } = qa, read = (tool: Named): Named => {
+      if (typeof tool === 'string') return tool
+      const loaded = { ...tool, instructions: show(tool.instructions) }, absent = missing(kind, loaded)
+      if (absent) throw Error(`.deadflow/flow.json: the tool ${tool.name} names {${absent}}, which QA of the kind ${kind} does not have`)
+      return loaded
+    }
+    Object.assign(qa, { tool: Array.isArray(qa.tool) ? qa.tool.map(read) : read(qa.tool) })
   }
   return { ...project, qa }
 }

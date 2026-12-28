@@ -4,12 +4,12 @@ import { existsSync } from 'node:fs'
 import type { ToolCall, Server } from './codex.ts'
 
 export type Tool = { /** Short name of the server. */ name: string, /** Absolute path of the program. */ command: string, args: string[]
-  /** The only tools the tester gets. */ tools: string[]
-  /** Those that show the result was really used: a pass needs one of them to have worked. */ acts: string[]
+  /** The only tools the tester gets; without it, all. */ tools?: string[]
+  /** Those that show the result was really used: a pass needs one of them to have worked. Without it, any does. */ acts?: string[]
   /** How to use them, for the tester. */ instructions: string }
 /** What each kind of QA prepares, that `args` and `instructions` can name between braces. */
 export const places = {
-  'mac-app': ['app', 'bundle_id', 'run'], 'ios-app': ['app', 'bundle_id', 'udid', 'run'], web: ['url', 'run'], build: ['folder', 'run']
+  'mac-app': ['app', 'bundle_id', 'home', 'run'], 'ios-app': ['app', 'bundle_id', 'udid', 'run'], web: ['url', 'run'], build: ['folder', 'run']
 } as const
 export type Prepared = keyof typeof places
 const known = new Set<string>(Object.values(places).flat())
@@ -20,6 +20,9 @@ export const missing = (kind: Prepared, tool: Tool) => [...tool.args, tool.instr
   .find(name => known.has(name) && !(places[kind] as readonly string[]).includes(name))
 export const fill = (text: string, values: Record<string, string>) => text.replace(place, (whole, name) => Object.hasOwn(values, name) ? values[name] : whole)
 
+/** Whether a tool names this place. */
+export const names = (tool: Tool, name: string) => [...tool.args, tool.instructions].some(t => t.includes(`{${name}}`))
+
 export function serve(tool: Tool, values: Record<string, string>): { server: Server, instructions: string } {
   if (!existsSync(tool.command)) throw Error(`the tester's tool ${tool.name} is not installed: there is no ${tool.command}`)
   return { server: { name: tool.name, command: tool.command, args: tool.args.map(a => fill(a, values)), tools: tool.tools }, instructions: fill(tool.instructions, values) }
@@ -29,7 +32,7 @@ const fingertip = { name: 'fingertip', command: '/Applications/Fingertip.app/Con
 const habits = `Every action returns what changed on screen; act by alias, do not read the screen again after each one. If an alias is refused, use the new one from the reply.
 Try lists longer than the screen where the request touches one. Close with end_test.`
 const common = ['connect', 'end_test', 'read_screen', 'screenshot', 'tap', 'type_text', 'erase_text', 'press_button', 'submit', 'scroll', 'wait_for', 'relaunch_app']
-export const builtin: Record<'mac-app' | 'ios-app' | 'web', Tool> = {
+export const builtin: Record<'mac-app' | 'ios-app' | 'web', Tool & { tools: string[], acts: string[] }> = {
   'mac-app': { ...fingertip, tools: [...common, 'select', 'set_value', 'toggle', 'list_windows'], acts: ['tap', 'select', 'submit', 'press_button'],
     instructions: `Use only the fingertip tools and only this app: connect with bundle_id "{bundle_id}", app_path "{app}" and test "deadflow-{run}".\n${habits}` },
   'ios-app': { ...fingertip, tools: [...common, 'swipe'], acts: ['tap', 'submit', 'press_button', 'swipe'],
@@ -46,8 +49,9 @@ Every action returns what changed on the page; act by the ref of the latest find
 }
 
 const completed = (calls: ToolCall[]) => calls.filter(call => call.status === 'completed' && !call.error && !call.result?.isError)
-export const acted = (calls: ToolCall[], tool: Tool) =>
-  completed(calls).some(call => tool.acts.includes(call.tool)) ? undefined : 'QA never acted on the result'
+/** With several tools, using the result through any of them is enough. */
+export const acted = (calls: ToolCall[], tools: Tool[]) =>
+  completed(calls).some(call => tools.some(t => t.name === call.server && (!t.acts || t.acts.includes(call.tool)))) ? undefined : 'QA never acted on the result'
 /** A pass counts only if the calls show that this app, and no other, was really used. */
 export function trustworthy(calls: ToolCall[], bundle: string, udid?: string): string | undefined {
   const done = completed(calls)

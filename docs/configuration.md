@@ -31,7 +31,7 @@ The folder is read once, from the commit the run starts from, and kept with the 
 }
 ```
 
-Every key is required, and unknown ones are an error.
+Every key is required except `network`, and unknown ones are an error.
 
 | Key | What it says |
 | --- | --- |
@@ -41,6 +41,7 @@ Every key is required, and unknown ones are an error.
 | `tests` | How it is tested: `swift`, `compose` or `script` |
 | `qa` | How the result is used: `mac-app`, `ios-app`, `web`, `api` or `build`, with a guide for the tester |
 | `delivery` | What happens once you approve |
+| `network` | `true` to [let tests and packaging use the network](#the-network). Without it, they cannot |
 
 In `flows`, analysis decides whether the request is a `bug`, a `feature` or a `task`, and that picks the list. The checks are `tests`, `review` and `qa`:
 
@@ -60,11 +61,17 @@ Any kind of `tests` goes with any kind of `qa`. A project with no tests of its o
 
 DeadFlow calls the packaging script as `SCRIPT empaquetar FOLDER`. The script has to be executable and leave exactly one `.app` in that folder. It runs together with the tests, so a version that cannot be packaged is rejected before the review.
 
-Tests and packaging run in a sandbox with no network, an empty home and no Git data. The app then gets an identity and a data folder of its own, so it does not touch the one you have installed. QA drives it with Fingertip.
+Tests and packaging run in a sandbox with an empty home, no Git data and, unless the project asks for it, no [network](#the-network). The app then gets an identity and a data folder of its own, so it does not touch the one you have installed. QA drives it with Fingertip.
 
 A package with no `swift test`, or with more to check, can use a script instead: `"tests": { "kind": "script", "run": "scripts/check" }`. It is an executable file, from the root of the repository, that runs in the same sandbox. Its exit code is the result.
 
-macOS does not allow a sandbox inside another. When the script calls `swift` itself, it has to add `--disable-sandbox`; `xcodebuild` is already prepared for it.
+macOS does not allow a sandbox inside another. When the script calls `swift` itself, it has to add `--disable-sandbox`; `xcodebuild` is already prepared for it, unless the project uses Swift packages. Then it also needs `-IDEPackageSupportDisableManifestSandbox=YES -IDEPackageSupportDisablePluginExecutionSandbox=YES`. Keep what it builds in `.build`, with `-derivedDataPath` and `-clonedSourcePackagesDirPath`: DeadFlow keeps that folder between versions, so the next ones build in seconds.
+
+### The network
+
+`"network": true` is for a project that downloads its dependencies, serves something to its own tests or loads pages in WebKit, which needs the network even for local ones. It covers everything that runs in this sandbox: `swift` and `script` tests, and packaging of any kind.
+
+It is all or nothing: the code under test can reach the internet and also what your Mac serves to itself, such as a development database. Files and the sockets of other programs stay out of reach.
 
 ## Tests and QA of an iOS app
 
@@ -172,18 +179,31 @@ QA drives the site with Kymo. It opens a private copy with an empty profile, so 
 | --- | --- |
 | `name` | Short name of the server |
 | `command`, `args` | Program, with its absolute path, and its arguments |
-| `tools` | The only tools the tester gets |
-| `acts` | Those of `tools` that use the result. QA passes only if one of them worked |
+| `tools` | The only tools the tester gets. Without it, all of them |
+| `acts` | Those that use the result. QA passes only if one of them worked. Without it, any counts |
 | `instructions` | File in `.deadflow/` that tells the tester how to use them |
 
 `args` and the instructions can name what DeadFlow prepared:
 
 | Kind of QA | Names |
 | --- | --- |
-| `mac-app` | `{app}`, `{bundle_id}`, `{run}` |
+| `mac-app` | `{app}`, `{bundle_id}`, `{home}`, `{run}` |
 | `ios-app` | `{app}`, `{bundle_id}`, `{udid}`, `{run}` |
 | `web` | `{url}`, `{run}` |
 | `build` | `{folder}`, `{run}` |
+
+`{home}` is the data folder of the app. It is a short link in `~/.deadflow/`, so that the app and its tool can meet at a socket in it.
+
+`tool` can also be a list, with the ones DeadFlow brings by name. The tester gets them all, and using the result through any of them is enough. This is how to test an app that is an MCP server itself:
+
+```json
+{
+  "tool": [
+    "fingertip",
+    { "name": "tasks", "command": "/usr/bin/env", "args": ["HOME={home}", "{app}/Contents/MacOS/Tasks", "--mcp"], "instructions": "tasks.md" }
+  ]
+}
+```
 
 `build` is for a result that is none of the others, such as a game or a command. `qa.package` leaves whatever it wants in the folder, and `qa.tool` is required.
 

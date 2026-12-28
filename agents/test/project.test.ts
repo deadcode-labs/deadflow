@@ -44,20 +44,26 @@ test('a project can bring its own tool for QA, with its instructions inside', ()
   const { server } = serve({ ...own, args: ['{folder}/a', '{"json": 1}', '{other}'] }, { folder: '/x', run: '1' })
   assert.deepEqual(server, { name: 'pad', command: '/usr/bin/true', args: ['/x/a', '{"json": 1}', '{other}'], tools: ['look', 'push'] })
   assert.throws(() => serve({ ...own, command: '/nowhere/pad' }, {}), /pad is not installed/)
+  const app = { kind: 'mac-app', guide: 'qa.md', package: 'pack', tool: ['fingertip', { name: 'pad', command: '/usr/bin/true', args: ['{home}'], instructions: 'qa.md' }] }
+  const loaded = load(repo({ ...flow, network: true, qa: app }))
+  assert.deepEqual([loaded.network, loaded.qa.kind === 'mac-app' && loaded.qa.tool], [true, ['fingertip', { ...app.tool[1] as object, instructions: 'Try it.\n' }]])
 })
 test('a tool that cannot work is refused before spending anything', () => {
   const web = { kind: 'web', guide: 'qa.md', file: 'qa.md', app: 'app', port: 3000 }
   for (const [qa, problem] of [[{ ...web, tool: own }, /\{folder\}.*web/], [{ ...web, tool: 'fingertip' }, /tool/], [{ ...web, port: 0 }, /port/],
+    [{ ...web, tool: ['kymo', { ...own, args: [], name: 'kymo' }] }, /same name/], [{ ...web, tool: [] }, /tool/], [{ ...web, tool: ['kymo', own] }, /\{folder\}.*web/],
     [{ kind: 'build', guide: 'qa.md', package: 'pack' }, /tool/], [{ ...web, tool: { ...own, command: 'pad' } }, /absolute/],
     [{ ...web, tool: { ...own, acts: ['jump'] } }, /acts/], [{ ...web, tool: { ...own, args: [], instructions: 'none.md' } }, /none\.md/]] as const)
     assert.throws(() => load(repo({ ...flow, qa })), problem)
   for (const tool of [undefined, 'kymo', { ...own, args: ['{url}'] }]) assert.equal(load(repo({ ...flow, qa: { ...web, tool } })).qa.kind, 'web')
   assert.equal(load(repo({ ...flow, tests: { kind: 'script', run: 'check' }, qa: { kind: 'ios-app', guide: 'qa.md', package: 'pack', device: 'iPhone 17' } })).tests.kind, 'script')
 })
-const used = (tool: string, args = {}, status = 'completed'): ToolCall => ({ server: 's', tool, arguments: args, status })
+const used = (tool: string, args = {}, status = 'completed'): ToolCall => ({ server: 'pad', tool, arguments: args, status })
 test('a pass needs the tool to have acted, on this website, app and device only', () => {
-  assert.equal(acted([used('push')], own), undefined)
-  for (const calls of [[], [used('look')], [used('push', {}, 'failed')]]) assert.match(acted(calls, own)!, /never acted/)
+  assert.equal(acted([used('push')], [own]), undefined)
+  assert.equal(acted([used('look')], [{ ...own, acts: undefined }]), undefined)
+  assert.match(acted([used('push')], [{ ...own, name: 'other' }])!, /never acted/)
+  for (const calls of [[], [used('look')], [used('push', {}, 'failed')]]) assert.match(acted(calls, [own])!, /never acted/)
   const url = 'http://localhost:5000'
   assert.equal(visited([used('navigate', { url: url + '/a' }), used('click')], url), undefined)
   for (const [calls, problem] of [[[used('click')], /never opened/], [[used('navigate', { url }, 'failed')], /never opened/],

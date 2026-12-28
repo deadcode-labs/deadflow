@@ -10,11 +10,11 @@ import { bundleId, packageApp, packageFolder, packageForSimulator } from './pack
 import { checkout, type Project } from './project.ts'
 import { withSimulator } from './simulator.ts'
 import { checkScript, checkSuite } from './swift.ts'
-import { acted, builtin, reached, serve, trustworthy, visited, type Tool } from './tools.ts'
+import { acted, builtin, names, reached, serve, trustworthy, visited } from './tools.ts'
 
 type Outcome = { passed: boolean, report: string }
-/** What a tester gets to work with: the only tools it has, how to use them, and what its calls must show for a pass to count. */
-export type Bench = { cwd: string, server: Server, instructions: string, doubt: (calls: ToolCall[]) => string | undefined }
+/** What a tester gets to work with: the only servers it has, how to use them, and what its calls must show for a pass to count. */
+export type Bench = { cwd: string, servers: Server[], instructions: string, doubt: (calls: ToolCall[]) => string | undefined }
 
 /** Output of builds and tests without the lines that only say it advanced, nor repeated ones. */
 const useful = (output: string) => [...new Set(output.split('\n').filter(l =>
@@ -23,12 +23,13 @@ const tail = (text: string, length: number) => text.length > length ? `[… ${te
 
 const appHome = (c: Context, commit: string) => join(c.run.dir, 'apps', commit.slice(0, 8))
 type Packable = Extract<Project['qa'], { package: string }>
-type Pack = { app?: string, bundle?: string, folder?: string, rejected?: string, output?: string }
+type Pack = { app?: string, home?: string, bundle?: string, folder?: string, rejected?: string, output?: string }
 async function pack(c: Context, qa: Packable, commit: string): Promise<Pack> {
-  const exec = executor(AbortSignal.any([c.signal, AbortSignal.timeout(600_000)])), tree = checkout(c.repo, commit, join(c.run.dir, 'package')), target = appHome(c, commit)
-  if (qa.kind === 'ios-app') return packageForSimulator(exec, tree, qa.package, target)
-  if (qa.kind === 'build') return packageFolder(exec, tree, qa.package, target)
-  return { ...await packageApp(exec, tree, qa.package, target, c.run.id, commit), bundle: bundleId(c.run.id, commit) }
+  const exec = executor(AbortSignal.any([c.signal, AbortSignal.timeout(600_000)])), tree = checkout(c.repo, commit, join(c.run.dir, 'package')), target = appHome(c, commit), { network } = c.project
+  if (qa.kind === 'ios-app') return packageForSimulator(exec, tree, qa.package, target, network)
+  if (qa.kind === 'build') return packageFolder(exec, tree, qa.package, target, network)
+  const short = [qa.tool ?? []].flat().some(t => typeof t === 'object' && names(t, 'home'))
+  return { ...await packageApp(exec, tree, qa.package, target, c.run.id, commit, network, short), bundle: bundleId(c.run.id, commit) }
 }
 
 /** The recipe comes from the commit where the run started; only the code under test comes from the new one. */
@@ -49,7 +50,7 @@ async function build(s: Services, service: string, signal: AbortSignal) {
 }
 
 async function runSuite(c: Context, commit: string): Promise<Outcome> {
-  const { tests } = c.project
+  const { tests, network } = c.project
   if (tests.kind === 'compose') {
     const s = services(c, commit, tests.file, 'tests')
     return withServices(s, c.signal, async () => {
@@ -63,7 +64,7 @@ async function runSuite(c: Context, commit: string): Promise<Outcome> {
   }
   const signal = AbortSignal.any([c.signal, AbortSignal.timeout(600_000)])
   const tree = checkout(c.repo, commit, join(c.run.dir, 'tests'))
-  const suite = await (tests.kind === 'swift' ? checkSuite(executor(signal), tree, tests.folder) : checkScript(executor(signal), tree, tests.run))
+  const suite = await (tests.kind === 'swift' ? checkSuite(executor(signal), tree, tests.folder, network) : checkScript(executor(signal), tree, tests.run, network))
   if (!suite.passed && suite.cause !== 'code' && !/error:/.test(suite.output)) throw Error(`the tests could not run: ${suite.reason ?? suite.output.slice(-500)}`)
   return suite.passed ? { passed: true, report: tests.kind === 'swift' ? `${suite.count} tests passed` : 'tests passed' } : { passed: false, report: 'Tests:\n' + useful(suite.output) }
 }
@@ -90,16 +91,23 @@ export async function withBench<T>(c: Context, commit: string, use: (bench: Benc
       c.signal.throwIfAborted()
       if (r.code) return blame('The service does not start', r, (await compose(s, ['logs', '--no-color', '--no-log-prefix', '--tail', '80', qa.app])).out)
       return use({ cwd: s.flow, doubt: calls => reached(calls, qa.app),
-        server: { name: 'api', command: process.execPath, args: [join(import.meta.dirname, 'api-tools.ts'), JSON.stringify({ services: s, client: qa.client, can_stop: qa.can_stop })],
-          tools: ['run_script', 'logs'] },
+        servers: [{ name: 'api', command: process.execPath, args: [join(import.meta.dirname, 'api-tools.ts'), JSON.stringify({ services: s, client: qa.client, can_stop: qa.can_stop })],
+          tools: ['run_script', 'logs'] }],
         instructions: 'Use only the api tools: run_script runs your own JavaScript as a client of the service, on the only network it can reach. ' +
           'It is a disposable copy with its own data. Print the answers and frames you base your verdict on, with the time each one took when that matters, and cite them as evidence.' })
     })
   }
-  const run = c.run.id, tool = typeof qa.tool === 'object' ? qa.tool : undefined
-  /** The checks that know what the tool's calls mean are only for the tools DeadFlow brings. */
-  const bench = (chosen: Tool, values: Record<string, string>, cwd: string, known: Bench['doubt']): Bench =>
-    ({ cwd, ...serve(chosen, { ...values, run }), doubt: calls => (tool ? undefined : known(calls)) ?? acted(calls, chosen) })
+  const run = c.run.id, brought = qa.kind === 'build' ? undefined : builtin[qa.kind]
+  const tools = [qa.tool ?? []].flat().map(t => typeof t === 'object' ? t : brought!)
+  if (!tools.length) tools.push(brought!)
+  /** The checks that know what the calls mean are only for the tool DeadFlow brings, and where there are others it may go unused. */
+  const bench = (values: Record<string, string>, cwd: string, known: Bench['doubt'] = () => undefined): Bench => {
+    const ready = tools.map(t => serve(t, { ...values, run }))
+    return { cwd, servers: ready.map(r => r.server), instructions: ready.map(r => r.instructions).join('\n\n'), doubt: calls => {
+      const own = calls.filter(call => brought && tools.includes(brought) && call.server === brought.name)
+      return (own.length || tools.length === 1 && tools[0] === brought ? known(own) : undefined) ?? acted(calls, tools)
+    } }
+  }
   if (qa.kind === 'web') {
     const s = await withDoor(services(c, commit, qa.file, 'qa'), qa.app, qa.port, c.signal), url = s.url!
     return withServices(s, c.signal, async () => {
@@ -108,23 +116,23 @@ export async function withBench<T>(c: Context, commit: string, use: (bench: Benc
       const r = await compose(s, ['up', '-d', '--wait', '--wait-timeout', '180', qa.app, door], { signal: c.signal })
       c.signal.throwIfAborted()
       if (r.code) return blame('The website does not start', r, (await compose(s, ['logs', '--no-color', '--no-log-prefix', '--tail', '80', qa.app])).out)
-      if (tool) return use(bench(tool, { url }, s.flow, () => undefined))
-      return withKymo(executor(c.signal), run, browser => use(bench(builtin.web, { url, browser }, s.flow, calls => visited(calls, url))))
+      if (!tools.includes(builtin.web)) return use(bench({ url }, s.flow))
+      return withKymo(executor(c.signal), run, browser => use(bench({ url, browser }, s.flow, calls => visited(calls, url))))
     })
   }
   // Already packaged with the tests; this only confirms that it is intact.
-  const { app = '', bundle = '', folder = '', rejected } = await pack(c, qa, commit)
+  const { app = '', bundle = '', home: data = '', folder = '', rejected } = await pack(c, qa, commit)
   if (rejected) throw Error('nothing to test: ' + rejected)
   const home = appHome(c, commit)
   if (qa.kind === 'ios-app') return withSimulator(executor(c.signal), run, qa.device, app, udid =>
-    use(bench(tool ?? builtin['ios-app'], { app, bundle_id: bundle, udid }, home, calls => trustworthy(calls, bundle, udid))))
+    use(bench({ app, bundle_id: bundle, udid }, home, calls => trustworthy(calls, bundle, udid))))
   // The app is not our child, so nothing closes it when we are cancelled. Matches only programs in this run's own folder.
   const closeApps = () => { spawnSync('/usr/bin/pkill', ['-f', join(c.run.dir, 'apps') + '/']) }
   closeApps()
   process.once('exit', closeApps)
   try {
-    return await use(qa.kind === 'build' ? bench(qa.tool, { folder }, home, () => undefined)
-      : bench(tool ?? builtin['mac-app'], { app, bundle_id: bundle }, home, calls => trustworthy(calls, bundle)))
+    return await use(qa.kind === 'build' ? bench({ folder }, home)
+      : bench({ app, bundle_id: bundle, home: data }, home, calls => trustworthy(calls, bundle)))
   } finally {
     closeApps()
     process.off('exit', closeApps)
