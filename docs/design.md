@@ -34,7 +34,7 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 
 **The project describes itself.** Its configuration is committed with its code and read from the starting commit, so an agent cannot change how it is judged.
 
-**The project chooses its QA tool.** DeadFlow prepares the result and hands it to an MCP server. Fingertip and Kymo are the same kind of data that a project can [declare for another](configuration.md#another-tool-for-qa). With the ones it brings, DeadFlow also checks in the calls that the tester used this result and no other. With another it can only check that something was done.
+**The project chooses its QA tool.** DeadFlow prepares the result and hands it to an MCP server. Fingertip and Kymo are the same kind of data that a project can [declare for another](configuration.md#another-tool-for-qa). With the ones it brings, DeadFlow also checks in the calls that the tester used this result and no other. With another it can only check that something was done. A project whose product is itself such a server can hand over its own version, next to the one that drives its window.
 
 **Hooks only watch.** If one fails or is slow, the run goes on. Answers come in through another way.
 
@@ -47,6 +47,7 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 - The notification that a run waits is sent once, and nothing checks that it was seen. macOS files it without showing it during a Focus, or while the screen is mirrored or shared unless its settings allow it. It appears under Script Editor's name, because `osascript` sends it.
 - The browser that tests a website is held to this Mac, not to one port, so a page can reach other services on it. A tester that opens another address cannot pass the version.
 - An iOS app under test has the Mac's network, because the simulator does.
+- The network of the sandbox is all or nothing. WebKit connects from processes of its own, and only when the program that started them can use the whole network.
 - A QA tool declared by a project runs with the person's permissions.
 - Asking for a yes in a terminal does not stop an agent that imitates one.
 - Claude cannot compile while it develops, so a compilation error costs a version.
