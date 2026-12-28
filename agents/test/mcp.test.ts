@@ -7,11 +7,11 @@ import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { source as createSource } from './source.ts'
+import { quiet, source as createSource } from './source.ts'
 
 async function setup(env: Record<string, string> = {}, declared?: null) {
   const root = mkdtempSync(join(tmpdir(), 'deadflow-mcp-')), source = createSource(root, declared)
-  const all = { ...process.env, DEADFLOW_RUNS: root, DEADFLOW_PARTS: join(import.meta.dirname, 'fake.ts'), FAKE: '', FAKE_DELAY: '5', ...env }
+  const all = { ...process.env, DEADFLOW_RUNS: root, DEADFLOW_PARTS: join(import.meta.dirname, 'fake.ts'), DEADFLOW_HOOK: quiet, FAKE: '', FAKE_DELAY: '5', ...env }
   const connect = async () => {
     const client = new Client({ name: 'test', version: '1' })
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dirname, '../mcp.ts')], env: all }))

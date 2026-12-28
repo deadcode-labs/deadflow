@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { git, source as createSource } from './source.ts'
+import { quiet, git, source as createSource } from './source.ts'
 
 type Event = { kind: string, commit: string, stage: string, by: string, note: string }
 function setup(fake: string, delay = 5, more: Record<string, string> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'deadflow-flow-')), source = createSource(root)
-  const env = { ...process.env, DEADFLOW_RUNS: root, DEADFLOW_PARTS: join(import.meta.dirname, 'fake.ts'), FAKE: fake, FAKE_DELAY: String(delay), ...more }
+  const env = { ...process.env, DEADFLOW_RUNS: root, DEADFLOW_PARTS: join(import.meta.dirname, 'fake.ts'), DEADFLOW_HOOK: quiet, FAKE: fake, FAKE_DELAY: String(delay), ...more }
   let id = ''
   const cli = (...args: string[]) => {
     const p = spawn('node', [join(import.meta.dirname, '../run.ts'), ...args], { env, stdio: ['ignore', 'pipe', 'inherit'] })

@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { git, source as createSource } from './source.ts'
+import { quiet, git, source as createSource } from './source.ts'
 
 function setup(env: Record<string, string> = {}, declared?: null) {
   const root = mkdtempSync(join(tmpdir(), 'deadflow-cli-')), source = createSource(root, declared), ids: string[] = []
   // Through a link, as it is installed.
   const command = join(root, 'deadflow')
   symlinkSync(join(import.meta.dirname, '../cli.ts'), command)
-  const all = { ...process.env, DEADFLOW_RUNS: root, DEADFLOW_PARTS: join(import.meta.dirname, 'fake.ts'), FAKE: '', FAKE_DELAY: '5', ...env }
+  const all = { ...process.env, DEADFLOW_RUNS: root, DEADFLOW_PARTS: join(import.meta.dirname, 'fake.ts'), DEADFLOW_HOOK: quiet, FAKE: '', FAKE_DELAY: '5', ...env }
   const exec = (file: string, args: string[], cwd = root) => new Promise<{ code: number | null, out: string, err: string }>(done => {
     const p = spawn(file, args, { env: all, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = '', err = ''

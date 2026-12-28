@@ -101,6 +101,8 @@ DeadFlow does not take the agent's word for it. It works out the result from the
 
 The run waits, for as long as it takes, with the notices nobody rejected for. The person can approve, return it with a reason, or cancel. Approving is only for a person, from their own terminal. Returning and cancelling can also be asked for through the MCP server.
 
+A macOS notification says so, once for each version. A run that is resumed does not repeat it.
+
 ### Delivery
 
 - **`merge`**: `main` moves to the approved version in the run's clone. The real repository is not touched.
@@ -166,6 +168,7 @@ Each run has its folder, `~/Library/Caches/DeadFlow/runs/ID`:
 | File | What it holds |
 | --- | --- |
 | `events.jsonl` | [The log](events.md#the-log) |
+| `events.jsonl.notified` | The versions the person was already notified about |
 | `run.json` | The request, the starting commit and branch, and the project's flow as it was then |
 | `engine.log` | What the engine, the flow and the hook wrote as errors |
 | `repo/` | The clone, with the branch `deadflow/ID` |

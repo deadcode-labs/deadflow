@@ -291,7 +291,7 @@ There are two ways, and both read the log. `viewer/board.ts` is a working exampl
 
 **From outside.** Read `events.jsonl` whenever it grows. Keep the last `seq` you showed and go on from there. It needs nothing from DeadFlow, works on finished runs, and is the simplest choice for a separate app.
 
-**With a hook.** `DEADFLOW_HOOK` holds the path of a script. It has to be set for whoever starts the engine. The engine runs `node SCRIPT LOG` and writes the `seq` of each new event to its input, one per line.
+**With a hook.** `DEADFLOW_HOOK` holds the path of a script. It has to be set for whoever starts the engine. The engine runs `node SCRIPT LOG` and writes the `seq` of each new event to its input, one per line. Without it the hook is `agents/notify.ts`, so setting another replaces DeadFlow's own notifications.
 
 - The number only means "look". Read the log to know what happened.
 - A notification can be lost if the script is slow to read. The engine never waits for it, and a hook that fails does not affect the run.

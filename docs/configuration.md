@@ -136,6 +136,6 @@ A text file for someone who will use the result without seeing the code. Analysi
 | Variable | What it changes | If it is not set |
 | --- | --- | --- |
 | `DEADFLOW_RUNS` | Folder that holds the runs | `~/Library/Caches/DeadFlow/runs` |
-| `DEADFLOW_HOOK` | Script told about each new event. See [Following a run](events.md#following-a-run) | `core/test/hook.ts`, an example that only writes down what it saw |
+| `DEADFLOW_HOOK` | Script told about each new event. See [Following a run](events.md#following-a-run) | `agents/notify.ts`, which shows a macOS notification when a run waits for the person |
 | `DEADFLOW_DOCKER` | Path of the Docker program | `/usr/local/bin/docker` |
 | `DEADFLOW_PARTS` | Module that does the work of the agents. `agents/test/fake.ts` simulates it | `agents/real.ts` |

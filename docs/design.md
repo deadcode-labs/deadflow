@@ -40,7 +40,7 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 - If the engine dies suddenly and an agent ignores the closing of its input, that agent can be left running.
 - Recovery was tested by killing the engine, not by cutting the power.
 - Codex can read the whole disk while it reviews, although it cannot write.
-- Nothing notifies the person that a run waits for them. They have to look.
+- The notification that a run waits is sent once, and nothing checks that it was seen. macOS files it without showing it during a Focus, or while the screen is mirrored or shared unless its settings allow it. It appears under Script Editor's name, because `osascript` sends it.
 - Asking for a yes in a terminal does not stop an agent that imitates one.
 - Claude cannot compile while it develops, so a compilation error costs a version.
 - Answers for each criterion and the comparison of tests have been tested only with simulated agents.
