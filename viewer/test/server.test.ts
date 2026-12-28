@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request, type IncomingHttpHeaders } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -17,7 +17,11 @@ const base = source(root), repo = join(root, 'r1', 'repo'), hostile = '<img src=
 mkdirSync(join(root, 'r1'))
 git(root, 'clone', '-q', base, repo)
 writeFileSync(join(repo, 'a.txt'), 'changed\n')
-git(repo, 'commit', '-qam', 'change')
+// It also carries a repository inside, with a configuration of its own.
+const inner = join(repo, 'inner')
+git(root, 'clone', '-q', base, inner)
+git(repo, '-c', 'advice.addEmbeddedRepo=false', 'add', '.')
+git(repo, 'commit', '-qm', 'change')
 const commit = git(repo, 'rev-parse', 'HEAD'), first = git(repo, 'rev-parse', 'HEAD~1')
 writeFileSync(join(root, 'r1', 'run.json'), JSON.stringify({ id: 'r1', request: hostile, base: first, branch: 'main', flow: { ...flow, about: 'Shop: a store.' } }))
 const log = ([['run', 'run.created'], ['analysis', 'stage.started'], ['analysis', 'analysis.done', 'task, small: Do it'], ['analysis', 'flow.required', 'tests,review'], ['development', 'stage.started'],
@@ -54,6 +58,18 @@ test('the configuration of the clone, where agents write, runs nothing', async (
   writeFileSync(join(repo, '.git/info/attributes'), '* diff=evil\n')
   assert.match(JSON.parse((await ask(`/api/runs/r1/diff/${commit}`)).body).diff, /\+changed/)
   assert.ok(!existsSync(ran))
+  git(repo, 'config', 'diff.submodule', 'diff'); git(inner, 'config', 'diff.external', script)
+  const { diff } = JSON.parse((await ask(`/api/runs/r1/diff/${commit}`)).body)
+  assert.ok(!existsSync(ran), 'nor that of a repository inside it'); assert.match(diff, /\+Subproject commit/)
+})
+
+test('a file missing from the clone is not fetched, since its remote can be a command', async () => {
+  const ran = join(root, 'fetched'), script = join(root, 'fetch.sh'), blob = git(repo, 'rev-parse', `${commit}:a.txt`)
+  writeFileSync(script, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 })
+  rmSync(join(repo, '.git/objects', blob.slice(0, 2), blob.slice(2)))
+  for (const [key, value] of [['core.repositoryFormatVersion', '1'], ['extensions.partialClone', 'evil'], ['remote.evil.promisor', 'true'], ['remote.evil.url', `ext::${script}`], ['protocol.ext.allow', 'always'], ['protocol.allow', 'always']]) git(repo, 'config', key, value)
+  const { code } = await ask(`/api/runs/r1/diff/${commit}`)
+  assert.ok(!existsSync(ran)); assert.notEqual(code, 200)
 })
 
 test('only answers this computer, and only to read', async () => {
