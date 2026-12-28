@@ -3,9 +3,9 @@
 You ask for a change in plain words. DeadFlow takes it through analysis, development, tests, code review and QA on a copy of your repository, and stops to ask you before delivering anything.
 
 ```text
-request → analysis → development → tests → review + QA → your approval → pull request
-                          ▲                      │              │
-                          └──── what failed ─────┴── or you ────┘
+request → analysis → development → tests → review → QA → your approval → pull request
+                          ▲          │       │       │         │
+                          └──────────┴───────┴───────┴─────────┘ what failed, or what you return
 ```
 
 - **Different models do and check the work.** Claude analyzes and develops. Codex reviews the code and does QA by using the result, without seeing the code.
@@ -66,8 +66,8 @@ cat > "$demo/.deadflow/flow.json" <<'JSON'
   "about": "A demo.",
   "read": [],
   "flows": {
-    "bug": ["tests", ["review", "qa"], "approval"],
-    "feature": ["tests", ["review", "qa"], "approval"],
+    "bug": ["tests", "review", "qa", "approval"],
+    "feature": ["tests", "review", "qa", "approval"],
     "task": ["tests", "review", "approval"]
   },
   "tests": { "kind": "swift", "folder": "app" },

@@ -240,14 +240,13 @@ stage.started analysis → (progress) → criteria.frozen → analysis.done → 
   * stage.started development → (progress) → commit
     (tests.weakened)
     stage.started tests → tests.passed
-    stage.started review + stage.started qa
-      → (progress) → review.verdict, (progress) → qa.verdict      in any order
-      → review.passed, qa.passed                                  together
+    stage.started review → (progress) → review.verdict → review.passed
+    stage.started qa → (progress) → qa.verdict → qa.passed
     approval.requested
 decision.approved → integrated → merged | pull_request.opened → run.finished
 ```
 
-The checks and their order depend on the project and on the type of request. The ones above are the most common for a bug.
+The checks and their order depend on the project and on the type of request. The ones above are the usual ones for a bug. If the project groups review and QA, both start together, their verdicts come in any order, and then their results come together.
 
 What you can rely on:
 
@@ -261,7 +260,7 @@ What you cannot assume:
 
 - That each `stage.started` has an end. An interrupted stage starts again and leaves two.
 - That a stage happens once. There is one round per version.
-- That stages do not overlap. Review and QA usually run at the same time.
+- That stages do not overlap. A project can have review and QA run at the same time.
 - That a decision comes right after `approval.requested`. It can take days and other attempts.
 
 ## State of a run
@@ -343,7 +342,7 @@ A UI with its own approve button would write these files. It has to:
 
 ### A real run that ends in a pull request
 
-A bug in a chat service: 37 events and two versions. The time is counted from the start, and the notes are shortened. It is from before criteria were frozen.
+A bug in a chat service: 37 events and two versions. The time is counted from the start, and the notes are shortened. It is from before criteria were frozen, and its project ran review and QA at the same time.
 
 | Time | `seq` | Event | What happened |
 | --- | --- | --- | --- |

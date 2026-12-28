@@ -41,7 +41,7 @@ approval ── the person returns it ──────────┘
 delivery ── merge in the run's clone, or a pull request
 ```
 
-The checks and their order come from the project, by type of request. In `["tests", ["review", "qa"], "approval"]` the tests go first, and review and QA then run at the same time. A group starts only when everything before it has passed. `approval` is always the last one and cannot be left out.
+The checks and their order come from the project, by type of request. In `["tests", "review", "qa", "approval"]` each check starts only when the one before it has passed, so QA does not use a version the review rejected. Checks can also be [grouped to run at the same time](configuration.md#flowjson). `approval` is always the last one and cannot be left out.
 
 ## Stage by stage
 
@@ -115,7 +115,7 @@ If it is interrupted, resuming finds what was already done and does not repeat i
 
 | What happens | What follows |
 | --- | --- |
-| A check fails | The rest of its group ends, and development gets all the reports |
+| A check fails | The checks after it do not start. If it was in a group, the rest of the group ends. Development gets the reports |
 | No check fails, but one is `unverified` | The attempt stops with an error. Resuming repeats only that check |
 | One fails and another is `unverified` | It goes back to development |
 | The person returns it | It goes back to development with the reason, and the limits start again |

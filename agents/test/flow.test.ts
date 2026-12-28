@@ -124,7 +124,7 @@ describe('flow', { concurrency: 5 }, () => {
   })
 
   it('each type of request goes through its own checks, in its order', async () => {
-    const task = setup('', 5, { FAKE_TYPE: 'task' }), feature = setup('tests:failed', 5, { FAKE_TYPE: 'feature' })
+    const task = setup('', 5, { FAKE_TYPE: 'task' }), feature = setup('review:failed,tests:failed', 5, { FAKE_TYPE: 'feature' })
     await Promise.all([task, feature].map(async t => {
       const run = t.cli('new', t.source, 'do')
       const { commit } = await t.until('approval.requested')
@@ -134,7 +134,8 @@ describe('flow', { concurrency: 5 }, () => {
     }))
     const checks = (t: typeof task) => t.read('calls.txt').trim().split('\n').slice(1)
     assert.deepEqual(checks(task), ['develop', 'tests', 'review'])
-    assert.deepEqual(checks(feature), ['develop', 'review', 'tests', 'develop', 'review', 'tests', 'qa'])
+    // What comes after a check that failed is not spent on that version.
+    assert.deepEqual(checks(feature), ['develop', 'review', 'develop', 'review', 'tests', 'develop', 'review', 'tests', 'qa'])
   })
 
   it('development cannot change how its work is judged', async () => {
