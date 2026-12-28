@@ -1,7 +1,8 @@
 // The web page that shows runs. It only reads: approving, returning and cancelling stay in the terminal.
 import { execFile } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { answers } from '../agents/criteria.ts'
@@ -45,15 +46,21 @@ function detail(id: string) {
   }
 }
 
-/** Agents write in the run's clone, so its Git configuration must not be able to run anything from here:
- * neither a program it names, nor a repository inside it, nor the remote a missing file would be fetched from.
- * Nor may it show another commit in place of the one the person approves. */
+/**
+ * Agents write in the run's clone, so nothing in it is trusted: not its configuration, which can name programs to run,
+ * nor what it says a commit holds. The two versions are copied to a repository of our own, where Git works out
+ * the name of everything it receives, and compared there.
+ */
 async function diff(id: string, commit: string) {
   if (!events(id).some(e => e.kind === 'commit' && e.commit === commit)) throw new Missing('that run has no such version')
-  const { stdout } = await promisify(execFile)('/usr/bin/git', ['-C', join(root, id, 'repo'), '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
-    'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--submodule=short', '--ignore-submodules=dirty', saved(id).base, commit, '--'], { maxBuffer: 20_000_000, env: { PATH: '/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
-      GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0' } })
-  return stdout
+  const own = mkdtempSync(join(tmpdir(), 'deadflow-diff-')), { base } = saved(id)
+  const git = async (...args: string[]) => (await promisify(execFile)('/usr/bin/git', ['--git-dir', own, ...args], { maxBuffer: 20_000_000, env: { PATH: '/usr/bin:/bin',
+    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'file', GIT_TERMINAL_PROMPT: '0' } })).stdout
+  try {
+    await git('init', '-q', '--bare')
+    await git('fetch', '-q', '--no-tags', '--no-auto-maintenance', '--depth=1', join(root, id, 'repo'), base, commit)
+    return await git('diff', '--no-color', base, commit, '--')
+  } finally { rmSync(own, { recursive: true, force: true }) }
 }
 
 export function viewer(): Server {

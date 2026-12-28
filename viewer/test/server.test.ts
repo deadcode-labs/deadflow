@@ -6,6 +6,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { deflateSync } from 'node:zlib'
 import { flow, git, source } from '../../agents/test/source.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'deadflow-viewer-'))
@@ -68,6 +69,15 @@ test('shows the version itself, not what the clone says to show in its place', a
   git(repo, 'replace', commit, first)
   assert.equal((await ask(`/api/runs/r1/diff/${commit}`)).body, before)
   git(repo, 'replace', '-d', commit)
+})
+
+test('content altered under the name of an approved version is not shown', async () => {
+  const blob = git(repo, 'rev-parse', `${commit}:a.txt`), file = join(repo, '.git/objects', blob.slice(0, 2), blob.slice(2)), real = readFileSync(file)
+  rmSync(file); writeFileSync(file, deflateSync('blob 8\0harmless'))
+  const { code, body } = await ask(`/api/runs/r1/diff/${commit}`)
+  assert.doesNotMatch(body, /harmless/); assert.notEqual(code, 200)
+  rmSync(file); writeFileSync(file, real)
+  assert.match((await ask(`/api/runs/r1/diff/${commit}`)).body, /\+changed/)
 })
 
 test('a file missing from the clone is not fetched, since its remote can be a command', async () => {
