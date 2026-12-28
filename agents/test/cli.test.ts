@@ -152,6 +152,13 @@ describe('cli', { concurrency: 5 }, () => {
       assert.equal(readFileSync(join(t.root, 'setup.txt'), 'utf8').match(/^</gm)!.length, tries)
       assert.ok(existsSync(join(t.source, '.deadflow/flow.json')))
     }
+    // What nobody may run is not handed over either: the next init would take it as looked at.
+    for (const env of [{ FAKE: Array(5).fill('refuses:failed').join() }, { FAKE_SETUP: 'merges,merges,merges,merges,merges' }, { FAKE_SETUP: 'broken', FAKE: 'refuses:failed' }]) {
+      const t = setup(env as Record<string, string>, null)
+      git(t.source, 'remote', 'add', 'origin', 'git@github.com:someone/thing.git')
+      await t.refuses(/nothing was changed/, 'init', t.source)
+      assert.ok(!existsSync(join(t.source, '.deadflow')))
+    }
     await unfit.refuses(/not a Git repository/, 'init', unfit.root)
   })
 })

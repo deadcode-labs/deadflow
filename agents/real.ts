@@ -7,7 +7,7 @@ import { codex } from './codex.ts'
 import { list as numbered, named } from './criteria.ts'
 import type { Analysis, Context, Parts, Verdict } from './flow.ts'
 import type { Setup } from './init.ts'
-import { runTests, tryOut, withBench } from './kinds.ts'
+import { refuses, runTests, tryOut, withBench } from './kinds.ts'
 
 const object = (properties: Record<string, object>) =>
   ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
@@ -173,5 +173,6 @@ ${problem && `\nThis was tried with the files that are there now and did not wor
 If the cause is in the project and not in .deadflow/, for example a test of its own that fails, do not hide it: explain it in "stop".\n`}` })
     return r.data as Setup
   },
+  refuses,
   tryOut
 } satisfies Parts

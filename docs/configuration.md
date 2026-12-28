@@ -23,9 +23,13 @@ The folder is read once, from the commit the run starts from, and kept with the 
 2. Claude reads the project and writes `.deadflow/`. It uses your subscription, like a run. Nothing it changes outside that folder is kept.
 3. DeadFlow runs the tests and packages the app, or starts the service. No model takes part, and the tester does not use the result yet.
 4. If something fails, Claude gets the error and corrects it, up to five tries in all.
-5. The folder is copied to your project, without committing it, with what you should know. If it still fails, you get it anyway with the error, and the command ends with 1.
+5. The folder is copied to your project, without committing it, with what you should know. If it still fails, you get it anyway with the error, and the command ends with 1. One that asks for what it [cannot have](#what-claude-cannot-write) is never copied.
+
+### What Claude cannot write
 
 Delivery is a pull request when `origin` is on GitHub, and a merge otherwise. Both that and `flows` are fixed: Claude cannot choose them. It cannot declare [a tool of its own](#another-tool-for-qa) either, and a Compose file that asks for ports, folders of the Mac or privileges is refused before Docker starts it. So a project whose result is not an app, a website or a service has to be configured by hand.
+
+### With a folder already there
 
 If the project already has a `.deadflow/` folder, committed or not, `init` only tries it. It uses no model and changes nothing, so it is also the way to check what you wrote or corrected.
 

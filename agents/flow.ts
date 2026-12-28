@@ -37,9 +37,10 @@ export type Parts = {
   qa(c: Context, a: Analysis, commit: string): Promise<Verdict>
   /** For `deadflow init`: writes .deadflow in the folder, or corrects it when there is a problem. */
   configure(folder: string, fixed: Pick<Project, 'flows' | 'delivery'>, problem: string, signal: AbortSignal): Promise<Setup>
-  /** For `deadflow init`: runs the tests and prepares what QA uses, with no model. An error means this Mac cannot tell now.
-   * `reviewed`: a person already looked at the configuration. */
-  tryOut(c: Context, commit: string, reviewed: boolean): Promise<{ passed: boolean, report: string }>
+  /** For `deadflow init`: what a configuration nobody has looked at asks for and cannot have, or nothing. It starts nothing. */
+  refuses(c: Context, commit: string): Promise<string | undefined>
+  /** For `deadflow init`: runs the tests and prepares what QA uses, with no model. An error means this Mac cannot tell now. */
+  tryOut(c: Context, commit: string): Promise<{ passed: boolean, report: string }>
 }
 // Versions a reviewer or a tester rejected, and attempts in all: a typo that does not compile is cheap.
 const MAX_ROUNDS = 3, MAX_COMMITS = 6

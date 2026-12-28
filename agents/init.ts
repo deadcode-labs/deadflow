@@ -64,8 +64,8 @@ export async function init(source: string, signal: AbortSignal, say: (line: stri
     const delivery = deliveryFor(maybe('remote', 'get-url', 'origin'))
     let setup: Setup = { summary: '', missing: [], stop: '' }, problem = ''
 
-    /** Text is what is wrong with the configuration. An error means it cannot be known on this Mac now. */
-    const attempt = async (): Promise<{ passed: boolean, report: string }> => {
+    /** The configuration as a commit, to try it. Text is why it cannot be used: once in the project it counts as looked at, so that one never gets there. */
+    const accept = async (): Promise<{ c: Context, commit: string } | string> => {
       git(clone, 'checkout', '-q', '--detach', head)
       rmSync(join(clone, '.deadflow'), { recursive: true, force: true })
       cpSync(written, join(clone, '.deadflow'), { recursive: true })
@@ -74,10 +74,10 @@ export async function init(source: string, signal: AbortSignal, say: (line: stri
       const commit = git(clone, 'rev-parse', 'HEAD')
       let project
       try { project = load(clone, commit); if (!existing) settled(project, delivery) }
-      catch (e) { return { passed: false, report: (e as Error).message.replaceAll(clone, 'the project') } }
+      catch (e) { return (e as Error).message.replaceAll(clone, 'the project') }
       const c: Context = { run: { id, request: '', base: commit, parts: '', dir }, project, repo: clone, out,
         signal: AbortSignal.any([signal, ended.signal]), returned: [], earlier: '', weaker: '', note: async () => {} }
-      return parts.tryOut(c, commit, existing)
+      return (existing ? undefined : await parts.refuses(c, commit)) ?? { c, commit }
     }
     const result = (more: Partial<Result>): Result => ({ repo, existing, dirty, summary: setup.summary, missing: setup.missing,
       files: filesIn(target).map(f => f.slice(repo.length + 1)).sort(), ...more })
@@ -95,11 +95,20 @@ export async function init(source: string, signal: AbortSignal, say: (line: stri
         }
         executable(written)
       }
+      const accepted = await accept()
+      signal.throwIfAborted()
+      if (typeof accepted === 'string') {
+        problem = accepted
+        if (existing) return result({ problem })
+        say('It cannot be used: ' + problem.trim().split('\n')[0].slice(0, 160))
+        if (!setup.stop && tries < MAX_TRIES) continue
+        throw Error(`the configuration Claude wrote cannot be used, so nothing was changed: ${setup.stop || problem}`)
+      }
       if (setup.stop) problem = setup.stop
       else {
         say('Trying it: tests, and preparing what QA would use')
         let r
-        try { r = await attempt() }
+        try { r = await parts.tryOut(accepted.c, accepted.commit) }
         catch (e) { signal.throwIfAborted(); r = { passed: false, report: (e as Error).message, stuck: true } }
         if (r.passed) { if (!existing) deliver(); return result({ tried: r.report }) }
         problem = r.report
