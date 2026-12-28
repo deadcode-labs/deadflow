@@ -19,7 +19,7 @@ The folder is read once, from the commit the run starts from, and kept with the 
 
 `deadflow init [REPO]` writes the folder for you:
 
-1. It copies the last commit to a temporary folder. Your uncommitted changes are not in it.
+1. It makes a temporary worktree of the last commit. Your uncommitted changes are not in it.
 2. Claude reads the project and writes `.deadflow/`. It uses your subscription, like a run. Nothing it changes outside that folder is kept.
 3. DeadFlow runs the tests and packages the app, or starts the service. No model takes part, and the tester does not use the result yet.
 4. If something fails, Claude gets the error and corrects it, up to five tries in all.
@@ -239,7 +239,7 @@ A text file for someone who will use the result without seeing the code. Analysi
 
 ## Delivery
 
-**`"merge"`** moves `main` in the run's own clone. Your repository does not change: you take the result from there.
+**`"merge"`** leaves the approved version in the branch `deadflow/ID` of your repository. Merging it into yours is up to you: `git merge deadflow/ID`.
 
 **A pull request** goes to the branch the run started from:
 

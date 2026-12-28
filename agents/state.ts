@@ -6,13 +6,15 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { answers, told } from './criteria.ts'
 import type { Run } from './flow.ts'
 import { notices, type Event } from './notices.ts'
-import { answer, create, root, start } from './run.ts'
+import { answer, create, root, start, tidy } from './run.ts'
 
 // Notes come from models and from the project's own output: they must not be able to move the cursor or hide text.
 export const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '')
 export const log = (id: string) => join(root, id, 'events.jsonl')
 export const events = (id: string): Event[] => existsSync(log(id)) ? readFileSync(log(id), 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)) : []
 export const saved = (id: string): Run => JSON.parse(readFileSync(join(root, id, 'run.json'), 'utf8'))
+/** Where Git has the versions of a run, also after its worktree is gone. */
+export const repository = (id: string) => saved(id).source ?? join(root, id, 'repo')
 /** The engine keeps its log open for as long as it lives. */
 export const running = (id: string) => spawnSync('/usr/sbin/lsof', ['-t', '-a', '-c', 'deadflow', '--', log(id)]).stdout.length > 0
 
@@ -48,11 +50,12 @@ export function describe(id: string) {
     tests: note('tests.failed') ?? note('tests.passed'), review: note('review.verdict'), qa: note('qa.verdict'),
     ...(name === 'waiting_for_person' ? {
       know_before_deciding: notices(all, commit) || undefined, app: app && join(folder, app),
-      see_the_change: `git -C ${join(root, id, 'repo')} diff ${saved(id).base} ${commit}`,
-      approving: target ? `opens a pull request into ${saved(id).branch} of ${target.repository}` : 'merges it into main of the working copy only',
+      see_the_change: `git -C '${repository(id)}' diff ${saved(id).base} ${commit}`,
+      approving: target ? `opens a pull request into ${saved(id).branch} of ${target.repository}` : saved(id).source ? `leaves it in the branch deadflow/${id} of ${repository(id)}, for you to merge` : 'merges it into main of the working copy only',
       for_the_person: `Only the person can approve, in their own terminal. Show them this and never run it: ${cli} approve ${id} ${commit}`
     } : {}),
-    ...(name === 'done' ? { result: note('pull_request.opened') ? `approved; pull request: ${note('pull_request.opened')}` : `approved and merged into main of ${join(root, id, 'repo')}; the original repository was not touched` } : {}),
+    ...(name === 'done' ? { result: note('pull_request.opened') ? `approved; pull request: ${note('pull_request.opened')}` : saved(id).source
+      ? `approved; it is in the branch deadflow/${id}. To bring it into yours: git -C '${repository(id)}' merge deadflow/${id}` : `approved and merged into main of ${repository(id)}; the original repository was not touched` } : {}),
     ...(name === 'gave_up' ? { result: note('rounds.exhausted') } : {}),
     ...(name === 'stopped' ? { error: all.findLast(e => e.kind === 'error')?.note ?? all.at(-1)?.note, to_continue: `${cli} resume ${id}` } : {})
   }
@@ -102,6 +105,7 @@ export async function cancel(id: string) {
   answer(id, 'cancel', '')
   const { kind } = await outcome(id, now.all.length, ['run.cancelled', 'run.finished'])
   if (kind !== 'run.cancelled') throw Error(`run ${id} ended before it could be cancelled`)
+  tidy(join(root, id))
 }
 export async function resume(id: string) {
   const now = known(id)

@@ -1,6 +1,6 @@
 # DeadFlow
 
-You ask for a change in plain words. DeadFlow takes it through analysis, development, tests, code review and QA on a copy of your repository, and stops to ask you before delivering anything.
+You ask for a change in plain words. DeadFlow takes it through analysis, development, tests, code review and QA in a Git worktree of its own, and stops to ask you before delivering anything.
 
 ```text
 request → analysis → development → tests → review → QA → your approval → pull request
@@ -10,7 +10,7 @@ request → analysis → development → tests → review → QA → your approv
 
 - **Different models do and check the work.** Claude analyzes and develops. Codex reviews the code and does QA by using the result, without seeing the code.
 - **Only a person approves.** A separate engine refuses to deliver a version unless every required check, and your approval, are about that exact commit.
-- **Your repository is not touched while it works.** Each run has its own clone, with no remote.
+- **Your files and your branches are not touched.** Each run works in its own Git worktree, on a branch `deadflow/ID`, so you can go on working and have several at once.
 - **It survives interruptions.** Every step is saved in a log, and a run that stopped goes on from there.
 
 **Status: an experiment.** It has completed real requests on two projects, a macOS app and an API. It runs only on macOS, and events, commands and configuration can still change.

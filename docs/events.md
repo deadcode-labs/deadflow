@@ -89,7 +89,7 @@ There are 33. "Commit" says whether the event names a version.
 | [`decision.returned`](#approval) | approval | person | yes | The person sent it back, with a reason |
 | [`decision.refused`](#approval) | approval | person | yes | The answer was about a version that is not the current one |
 | [`integrated`](#delivery) | integration | flow | yes | Delivery is about to start |
-| [`merged`](#delivery) | integration | flow | yes | Delivered as a merge in the run's own clone |
+| [`merged`](#delivery) | integration | flow | yes | Delivered in the run's own branch |
 | [`pull_request.opened`](#delivery) | integration | flow | yes | Delivered as a pull request |
 | [`integration.refused`](#refusals) | the asker's | the asker | yes | Delivery was asked for without all the evidence |
 | [`report.refused`](#refusals) | the asker's | the asker | as sent | The engine did not accept what it was told |
@@ -179,7 +179,7 @@ In rare cases a result has no verdict before it: the engine died after keeping t
 | Event | `note` |
 | --- | --- |
 | `integrated` | Empty |
-| `merged` | `main of the working copy only` |
+| `merged` | `the branch deadflow/ID`. In runs from before worktrees, `main of the working copy only` |
 | `pull_request.opened` | URL of the pull request |
 
 **`integrated` is an intention, not a result.** It is saved before anything is touched, so an interrupted delivery can be continued. Wait for `merged` or `pull_request.opened` to say it was delivered. The pull request is only open: DeadFlow does not merge it, and nothing in the log says when someone does.

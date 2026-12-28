@@ -40,11 +40,12 @@ export default {
       writeFileSync(join(c.repo, '.deadflow/extra'), '')
     }
     if (how.startsWith('git')) {
-      // Git runs the program its configuration names: the clone's own, and that of a repository inside it.
+      // Git runs the program its configuration names: that of the worktree, if its .git is replaced, and that of a repository inside it.
       const inner = join(c.repo, 'inner'), git = (...args: string[]) => execFileSync('git', ['-C', inner, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
       mkdirSync(inner)
       git('init', '-q'); writeFileSync(join(inner, 'b.txt'), 'b\n'); git('add', '-A'); git('commit', '-qm', 'inner')
-      for (const [name, at] of [['clone', c.repo], ['inner', inner]])
+      rmSync(join(c.repo, '.git'), { recursive: true }); execFileSync('git', ['init', '-q', c.repo])
+      for (const [name, at] of [['worktree', c.repo], ['inner', inner]])
         appendFileSync(join(at, '.git/config'), `[core]\n\tfsmonitor = "echo ${name} >> '${join(c.run.dir, 'ran.txt')}'; false"\n`)
       if (how === 'git-stops') throw Error('stopped halfway')
     }

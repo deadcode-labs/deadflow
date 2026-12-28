@@ -1,5 +1,5 @@
 // Takes an approved version to GitHub as a pull request, with the person's own git and gh.
-// It works from a repository made here: agents write in the run's clone, so its Git configuration is not trusted with a push.
+// It works from a repository made here: agents write where the run works, so its Git configuration is not trusted with a push.
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'

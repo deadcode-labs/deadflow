@@ -38,7 +38,7 @@ checks (tests, review, QA) ── one failed ───┤
    │                                        │
 approval ── the person returns it ──────────┘
    │ approved
-delivery ── merge in the run's clone, or a pull request
+delivery ── the run's branch, or a pull request
 ```
 
 The checks and their order come from the project, by type of request. In `["tests", "review", "qa", "approval"]` each check starts only when the one before it has passed, so QA does not use a version the review rejected. Checks can also be [grouped to run at the same time](configuration.md#flowjson). `approval` is always the last one and cannot be left out.
@@ -49,7 +49,7 @@ The checks and their order come from the project, by type of request. In `["test
 
 1. Reads `.deadflow/flow.json` from the last commit of the repository. It is kept with the run, so later changes do not affect it.
 2. If the project delivers pull requests, checks that it is on a branch and that GitHub already has that commit.
-3. Makes a clone with no remote. From there on, nothing the agents do can reach the real repository.
+3. Makes a Git worktree of the repository in the run's folder, on a new branch `deadflow/ID`. Your files, your branch and your other worktrees stay as they are, and each run has its own, so several can work at once.
 4. Starts the engine, which outlives whoever asked.
 
 Uncommitted changes are not part of the run. DeadFlow warns about it.
@@ -64,11 +64,11 @@ Claude reads the code, without changing it, and answers with the type, the size,
 
 ### Development
 
-Claude edits files in the clone, on a branch of the run. It cannot run commands. It receives the request, the analysis, the criteria and, from the second version on, why the previous one was rejected.
+Claude edits files in the worktree and nowhere else. It cannot run commands. It receives the request, the analysis, the criteria and, from the second version on, why the previous one was rejected.
 
 - It starts from the last version. Whatever an interrupted attempt left half done is dropped.
 - Its changes to `.deadflow/` are discarded before the commit: it cannot change how it is judged.
-- What it leaves in the clone's `.git` is discarded too, and a repository created inside the clone becomes a plain folder. Git runs programs named in those files.
+- What it does to the worktree's `.git` is discarded too, and a repository created inside becomes a plain folder. Git runs programs named in those files.
 - Ending without changing anything is an error.
 
 ### Tests
@@ -106,7 +106,7 @@ A macOS notification says so, once for each version. A run that is resumed does 
 
 ### Delivery
 
-- **`merge`**: `main` moves to the approved version in the run's clone. The real repository is not touched.
+- **`merge`**: the approved version stays in the branch `deadflow/ID` of your repository. DeadFlow does not merge it into yours, and says the command that does.
 - **Pull request**: a branch with a single commit that has exactly the approved files, and a pull request into the branch the run started from. DeadFlow does not merge it. More in [Delivery](configuration.md#delivery).
 
 If it is interrupted, resuming finds what was already done and does not repeat it.
@@ -162,6 +162,8 @@ A run that ended, whether delivered, given up or cancelled, cannot be resumed.
 
 Cancelling closes the flow's input, waits 0.3 seconds and kills whatever it had started. Docker services are removed by a separate process that survives it.
 
+When a run ends, its worktree is removed. The branch `deadflow/ID` stays only if it is the delivery. Otherwise its versions go to `refs/deadflow/ID`, which `git branch` does not show, so that `deadflow diff` and the page can still compare them. `git update-ref -d refs/deadflow/ID` lets Git drop them.
+
 ## Files of a run
 
 Each run has its folder, `~/Library/Caches/DeadFlow/runs/ID`:
@@ -170,10 +172,10 @@ Each run has its folder, `~/Library/Caches/DeadFlow/runs/ID`:
 | --- | --- |
 | `events.jsonl` | [The log](events.md#the-log) |
 | `events.jsonl.notified` | The versions the person was already notified about |
-| `run.json` | The request, the starting commit and branch, and the project's flow as it was then |
+| `run.json` | The request, the repository, the starting commit and branch, and the project's flow as it was then |
 | `engine.log` | What the engine, the flow and the hook wrote as errors |
-| `repo/` | The clone, with the branch `deadflow/ID` |
-| `git/` | Only while development works: the clone's `.git`, put back when it ends |
+| `repo/` | The worktree, on the branch `deadflow/ID`, until the run ends. Runs from before worktrees have a clone, and keep it |
+| `git/` | Only while development works: the worktree's `.git`, put back when it ends |
 | `out/analysis.json` | The complete analysis, with the plan |
 | `out/review-COMMIT.json`, `out/qa-COMMIT.json` | The final verdict of each check |
 | `out/feedback-COMMIT.md` | What development was told about a rejected version |

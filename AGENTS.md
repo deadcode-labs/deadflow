@@ -19,7 +19,7 @@ Each fact lives in one of them; link to it from the others. `notes/` and `work/`
 | `core/main.blood`, `core/log.blood` | The engine's process, saving and recovering the log, human decisions, hooks and cancelling. |
 | `core/gate.blood`, `core/tests.blood` | Integration rules by commit, and verification of the model. |
 | `agents/flow.ts`, `agents/project.ts` | Orchestration from the log, and validation of `.deadflow/flow.json` from the starting commit. |
-| `agents/init.ts` | `deadflow init`: writing the `.deadflow/` of a project in a copy, trying it and handing it over. |
+| `agents/init.ts` | `deadflow init`: writing the `.deadflow/` of a project in a temporary worktree, trying it and handing it over. |
 | `agents/real.ts`, `agents/claude.ts`, `agents/codex.ts` | Instructions, running the models and working out the verdict. Claude analyzes and develops. Codex reviews and does QA. |
 | `agents/kinds.ts`, `agents/compose.ts`, `agents/api-tools.ts` | Tests and QA on the version under test, for each kind of project. |
 | `agents/tools.ts`, `agents/kymo.ts`, `agents/simulator.ts` | What the tester uses: the tools DeadFlow brings, those a project declares, a private browser and a simulator of the run. |
@@ -35,11 +35,11 @@ Each fact lives in one of them; link to it from the others. `notes/` and `work/`
 ## Contracts to preserve
 
 - `events.jsonl` is a run's source of truth. The engine adds and syncs each line before telling the hook. Consumers follow `seq`, read only complete lines, tolerate new kinds and treat `note` as untrusted text. Hook notifications can be lost. Keep `docs/events.md` up to date when the contract changes.
-- Each run takes its configuration from the starting commit, keeps it in `run.json` and develops in a clone with no remote. Development's changes to `.deadflow/` and to the clone's `.git` are discarded before the commit, and before any other use of Git. The type of request picks the checks, nested groups run in parallel, and `approval` always closes the flow.
+- Each run takes its configuration from the starting commit, keeps it in `run.json` and develops in a Git worktree of the project, on the branch `deadflow/ID`. The person's files, branches and Git configuration are never changed, and the worktree is removed when the run ends. Runs without `source` in `run.json` are from before and have a clone. Development's changes to `.deadflow/` and to the worktree's `.git` are discarded before the commit, and before any other use of Git. The type of request picks the checks, nested groups run in parallel, and `approval` always closes the flow.
 - Keep the independent control in Blood. Integration needs every required check and human approval for the current commit. Real approval belongs to the person, in their terminal. To test it, use temporary runs with simulated agents.
 - The flow resumes from the log and the reports already saved. Keep compatibility with runs from before `flow.required` and `criteria.frozen`. A technical failure, or an `unverified` verdict without a failed check, leaves the run resumable. A failed check sends the version back to development.
 - The viewer only reads: it answers nothing but GET, only to this computer, and leaves approving to the terminal. The page adds text as text, never as HTML, because models wrote most of it.
-- `integrated` records the intention to deliver. The confirmation is `merged` or `pull_request.opened`. `merge` moves `main` in the run's clone. Delivery by pull request opens one into the starting branch with the approved files, and keeps the `.deadflow/` that GitHub has. Resuming must reuse a pull request that is already open.
+- `integrated` records the intention to deliver. The confirmation is `merged` or `pull_request.opened`. `merge` leaves the approved version in the branch `deadflow/ID`, for the person to merge. Delivery by pull request opens one into the starting branch with the approved files, and keeps the `.deadflow/` that GitHub has. Resuming must reuse a pull request that is already open.
 
 ## Verifying a change
 

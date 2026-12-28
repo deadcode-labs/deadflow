@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { init } from './init.ts'
 import { root } from './run.ts'
 import { serve } from '../viewer/server.ts'
-import { ask, cancel, clean, decide, describe, events, resume, runs, saved, state } from './state.ts'
+import { ask, cancel, clean, decide, describe, events, repository, resume, runs, saved, state } from './state.ts'
 
 const usage = `usage: deadflow [COMMAND]
   deadflow                          the runs, the newest first
@@ -170,7 +170,7 @@ async function main([command, ...args]: string[]): Promise<number> {
       upTo(1)
       const id = pick(args[0], ['waiting_for_person']), { commit } = state(id)
       if (!commit) throw Error(`run ${id} has no version yet`)
-      return new Promise((done, fail) => spawn('/usr/bin/git', ['-C', join(root, id, 'repo'), 'diff', saved(id).base, commit], { stdio: 'inherit' })
+      return new Promise((done, fail) => spawn('/usr/bin/git', ['-C', repository(id), 'diff', saved(id).base, commit], { stdio: 'inherit' })
         .on('error', fail).on('close', code => done(code ?? 1)))
     }
     case 'approve': upTo(2); return approve(pick(args[0], ['waiting_for_person']), args[1])
@@ -194,7 +194,7 @@ async function main([command, ...args]: string[]): Promise<number> {
       upTo(1, 1)
       const id = pick(args[0], [])
       await cancel(id)
-      print(`${id} cancelled. Its files are kept in ${join(root, id)}`)
+      print(`${id} cancelled. Its log is kept in ${join(root, id)}, and its versions can still be seen with deadflow diff ${id}`)
       return 0
     }
     default: throw new Usage()
