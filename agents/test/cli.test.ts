@@ -51,12 +51,13 @@ describe('cli', { concurrency: 5 }, () => {
     await t.refuses(/version waiting is/, 'approve', id, 'deadbeef')
     for (const no of ['n', '', 'eof']) {
       const r = await t.typing(no, 'approve')
-      assert.equal(r.code, 1, r.out); assert.match(r.out, /merges it into main/); assert.match(r.out, /Not approved/)
+      assert.equal(r.code, 1, r.out); assert.match(r.out, /leaves it in the branch deadflow/); assert.match(r.out, /Not approved/)
     }
     assert.ok(!t.has(id, 'decision.approved'))
     const yes = await t.typing('y', 'approve', id, t.commit(id))
-    assert.equal(yes.code, 0, yes.out); assert.match(yes.out, /approved and merged/)
-    assert.equal(git(join(t.root, id, 'repo'), 'rev-parse', 'main'), t.commit(id))
+    assert.equal(yes.code, 0, yes.out); assert.match(yes.out, /approved; it is in the branch deadflow/)
+    assert.equal(git(t.source, 'rev-parse', `deadflow/${id}`), t.commit(id))
+    assert.match(await t.ok('diff', id), /\+round; feedback/, 'the change can still be seen')
     await t.refuses(/none is in the state "waits for you"/, 'approve')
     await t.refuses(/already ended: done/, 'cancel', id)
   })
@@ -100,7 +101,10 @@ describe('cli', { concurrency: 5 }, () => {
     writeFileSync(join(t.source, 'a.txt'), 'edited\n')
     const r = await t.exec(t.command, ['new', 'fix'], t.source)
     assert.equal(r.code, 0, r.err); assert.match(r.out, /from main at .*uncommitted/)
-    await t.ok('cancel', r.out.split(' ')[0])
+    const c = r.out.split(' ')[0]
+    await t.ok('cancel', c)
+    assert.ok(!existsSync(join(t.root, c, 'repo')))
+    assert.doesNotMatch(git(t.source, 'worktree', 'list') + git(t.source, 'branch'), new RegExp(c))
   })
 
   it('does not take a mistake for an order', async () => {
@@ -134,6 +138,7 @@ describe('cli', { concurrency: 5 }, () => {
     assert.deepEqual(JSON.parse(readFileSync(join(t.source, '.deadflow/flow.json'), 'utf8')).delivery, { kind: 'pull-request', repository: 'someone/thing' })
     assert.ok(statSync(join(t.source, '.deadflow/check')).mode & 0o100)
     assert.equal(git(t.source, 'status', '--porcelain'), '?? .deadflow/'); assert.equal(git(t.source, 'rev-parse', 'HEAD'), head)
+    assert.equal(git(t.source, 'worktree', 'list').split('\n').length, 1); assert.match(git(t.source, 'remote'), /origin/)
     // The second time it only tries what is there, with no model.
     writeFileSync(join(t.source, '.deadflow/qa.md'), 'Mine.\n')
     assert.match((await t.exec('/usr/bin/env', ['FAKE=', t.command, 'init', t.source])).out, /tried and not changed: it works/)

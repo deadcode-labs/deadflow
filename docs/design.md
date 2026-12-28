@@ -14,6 +14,8 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 
 **The log is the only state.** The flow reads the whole log, does the next missing thing and reads it again. Resuming after a crash is the same as going on.
 
+**Each run works in a worktree, not in a clone.** The versions are in the person's repository from the start, without copying its history or having to fetch them. The agent that develops can only write in the worktree and cannot run commands, and Git is used there only after putting its `.git` back. The tests run on plain files, without Git. The merge into the person's branch is left to them, because they may have it open with changes.
+
 **Evidence belongs to a commit.** Tests, review, QA and approval name the version they are about. A new version starts without any. The rule is small enough to check in every state of its model, which `core/tests.blood` does.
 
 **No model approves its own work.** Claude develops, and Codex reviews and tests. Every delivery waits for a person, whatever the type of request.
@@ -42,6 +44,7 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 
 ## Known limits
 
+- Two runs at once start from their own commit and do not know about each other. If they change the same code, the conflict appears when the second one is merged.
 - A process that leaves the agent's group survives cancelling.
 - If the engine dies suddenly and an agent ignores the closing of its input, that agent can be left running.
 - Recovery was tested by killing the engine, not by cutting the power.

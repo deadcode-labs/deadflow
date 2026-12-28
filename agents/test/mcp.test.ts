@@ -73,7 +73,7 @@ describe('mcp', { concurrency: 5 }, () => {
     assert.equal(second.change, 'done')
     assert.deepEqual(second.rejected_before, [`${first.commit.slice(0, 8)} person: the list\njumps`])
     t.cli('approve', id, second.commit)
-    assert.match((await t.until('done')).result, /merged/)
+    assert.match((await t.until('done')).result, /in the branch deadflow/)
     await t.refuses('cancelar', { id }, /already ended/)
     assert.equal((await t.call('ver_estado')).latest[0].state, 'done')
   })

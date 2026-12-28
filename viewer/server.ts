@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { answers } from '../agents/criteria.ts'
 import { root } from '../agents/run.ts'
-import { clean, describe, events, known, runs, saved, state } from '../agents/state.ts'
+import { clean, describe, events, known, repository, runs, saved, state } from '../agents/state.ts'
 import { board } from './board.ts'
 
 const files: Record<string, [string, string]> = {
@@ -47,7 +47,7 @@ function detail(id: string) {
 }
 
 /**
- * Agents write in the run's clone, so nothing in it is trusted: not its configuration, which can name programs to run,
+ * Agents write where a run works, a clone in old ones, so nothing in it is trusted: not its configuration, which can name programs to run,
  * nor what it says a commit holds. The two versions are copied to a repository of our own, where Git works out
  * the name of everything it receives, and compared there.
  */
@@ -58,7 +58,7 @@ async function diff(id: string, commit: string) {
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'file', GIT_TERMINAL_PROMPT: '0' } })).stdout
   try {
     await git('init', '-q', '--bare')
-    await git('fetch', '-q', '--no-tags', '--no-auto-maintenance', '--depth=1', join(root, id, 'repo'), base, commit)
+    await git('fetch', '-q', '--no-tags', '--no-auto-maintenance', '--depth=1', repository(id), base, commit)
     return await git('diff', '--no-color', base, commit, '--')
   } finally { rmSync(own, { recursive: true, force: true }) }
 }

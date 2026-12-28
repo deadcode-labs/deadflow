@@ -8,10 +8,12 @@ import { answers, freeze, told, unchanged } from './criteria.ts'
 import { pullRequest } from './deliver.ts'
 import { notices, reported, type Event } from './notices.ts'
 import type { Setup } from './init.ts'
+import { tidy } from './run.ts'
 import { legacy, type Check, type Project, type Type } from './project.ts'
 import { weaker } from './weaker.ts'
 
 export type Run = { id: string, request: string, base: string, parts: string, dir: string,
+  /** The project's repository, whose worktree the run uses. Runs from before worktrees have a clone instead. */ source?: string,
   /** Branch of the project the run started from. */ branch?: string,
   /** The project's own flow, read from the base commit. Runs from before it existed have none. */ flow?: Project }
 export type Analysis = { type: Type, size: string, summary: string, plan: string[], criteria: string[] }
@@ -69,18 +71,19 @@ async function emit(stage: string, by: string, kind: string, commit = '', note =
     await sleep(20, undefined, { signal: stop.signal })
   }
 }
-const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false',
+const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false',
   // Nothing may go on writing in .git while it is copied.
   '-c', 'gc.auto=0', '-c', 'maintenance.auto=false',
   '-c', 'user.name=DeadFlow', '-c', 'user.email=deadflow@localhost.invalid', ...args], { cwd: repo, encoding: 'utf8' }).trim()
 const gitDir = join(repo, '.git'), kept = join(dir, 'git')
-/** Git runs programs named in its own files, and development can write in the clone. So its .git is copied outside before each round... */
+/** Git runs programs named in its own files, and development can write in the worktree. So its .git, a file that says where the repository is,
+ * is copied outside before each round. In a run with a clone it is the whole folder... */
 function keepGit() {
   rmSync(kept + '.new', { recursive: true, force: true })
   cpSync(gitDir, kept + '.new', { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE })
   renameSync(kept + '.new', kept)
 }
-/** ...and put back before Git is used again, also after an interruption. Repositories inside the clone become plain folders. */
+/** ...and put back before Git is used again, also after an interruption. Repositories inside it become plain folders. */
 function restoreGit() {
   if (existsSync(kept)) { rmSync(gitDir, { recursive: true, force: true }); renameSync(kept, gitDir) }
   const plain = (folder: string) => {
@@ -209,8 +212,9 @@ async function step(): Promise<boolean> {
     return true
   }
   if (!has('merged')) {
-    if (git('rev-parse', 'main') !== head) git('update-ref', 'refs/heads/main', head, run.base)
-    await emit('integration', 'flow', 'merged', head, 'main of the working copy only')
+    // The branch already holds it. Merging that into the person's own is theirs: they may have it open with changes.
+    if (!run.source && git('rev-parse', 'main') !== head) git('update-ref', 'refs/heads/main', head, run.base)
+    await emit('integration', 'flow', 'merged', head, run.source ? `the branch deadflow/${run.id}` : 'main of the working copy only')
     return true
   }
   return false
@@ -218,6 +222,7 @@ async function step(): Promise<boolean> {
 
 try {
   while (await step());
+  tidy(dir, events().some(e => e.kind === 'merged'))
   process.exit(0)
 } catch (error) {
   if (!stop.signal.aborted) await emit('run', 'flow', 'error', '', String(error)).catch(() => {})

@@ -21,7 +21,7 @@ function setup(fake: string, delay = 5, more: Record<string, string> = {}) {
   const read = (name: string) => id && existsSync(file(name)) ? readFileSync(file(name), 'utf8') : ''
   const events = (): Event[] => read('events.jsonl').split('\n').slice(0, -1).map(l => JSON.parse(l))
   // A failed assertion must not leave an engine waiting for a person.
-  after(() => { if (id) writeFileSync(file('events.jsonl.cancel'), '') })
+  after(() => { if (id && existsSync(join(root, id))) writeFileSync(file('events.jsonl.cancel'), '') })
   return { root, source, cli, open: (existing: string) => { id = existing }, file, read, events, id: () => id,
     calls: (name: string) => read('calls.txt').split('\n').filter(l => l === name).length,
     async until(kind: string, times = 1) {
@@ -37,19 +37,43 @@ describe('flow', { concurrency: 5 }, () => {
     const before = git(t.source, 'rev-parse', 'HEAD')
     const run = t.cli('new', t.source, 'fix')
     const { commit } = await t.until('approval.requested')
-    assert.equal(git(t.file('repo'), 'rev-parse', 'main'), before, 'nothing merged while waiting')
-    assert.equal(git(t.file('repo'), 'remote'), '')
+    assert.match(git(t.source, 'worktree', 'list'), new RegExp(`/${t.id()}/repo `))
     await t.cli('approve', t.id(), commit)
     assert.equal(await run, 0)
-    assert.equal(git(t.file('repo'), 'rev-parse', 'main'), commit)
-    assert.equal(git(t.source, 'rev-parse', 'HEAD'), before)
-    const work = git(t.file('repo'), 'show', 'main:work.txt').split('\n')
+    assert.equal(git(t.source, 'rev-parse', `deadflow/${t.id()}`), commit)
+    assert.equal(git(t.source, 'rev-parse', 'HEAD'), before, 'merging is left to the person')
+    assert.equal(git(t.source, 'status', '--porcelain'), '')
+    assert.equal(git(t.source, 'worktree', 'list').split('\n').length, 1)
+    assert.ok(!existsSync(t.file('repo')))
+    const work = git(t.source, 'show', `${commit}:work.txt`).split('\n')
     assert.equal(work.length, 3)
     assert.match(work[1], /tests say failed/)
     assert.match(work[2], /review says passed.*qa says failed/)
     const kinds = t.events().map(e => e.kind).filter(k => /^(qa|review|tests|decision|integrated|merged|commit|run)\b/.test(k) && !k.endsWith('.verdict'))
     assert.deepEqual(kinds, ['run.created', 'commit', 'tests.failed', 'commit', 'tests.passed', 'review.passed', 'qa.failed', 'commit',
       'tests.passed', 'review.passed', 'qa.passed', 'decision.approved', 'integrated', 'merged', 'run.finished'])
+  })
+
+  it('two runs at once in the same repository do not get in each other\'s way, nor in the person\'s', async () => {
+    const one = setup(''), root = mkdtempSync(join(tmpdir(), 'deadflow-flow-')), two = setup('tests:failed', 5, { DEADFLOW_RUNS: root })
+    const before = git(one.source, 'rev-parse', 'HEAD')
+    writeFileSync(join(one.source, 'mine.txt'), 'not committed\n')
+    const runs = [one.cli('new', one.source, 'fix'), two.cli('new', one.source, 'another')]
+    const other = (kind: string) => {
+      const log = join(root, two.id(), 'events.jsonl')
+      return two.id() && existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l) as Event).findLast(e => e.kind === kind)?.commit : undefined
+    }
+    after(() => { if (two.id()) writeFileSync(join(root, two.id(), 'events.jsonl.cancel'), '') })
+    const first = (await one.until('approval.requested')).commit
+    for (const end = Date.now() + 15000; !other('approval.requested') && Date.now() < end;) await sleep(10)
+    const second = other('approval.requested')!
+    assert.equal(git(one.source, 'worktree', 'list').split('\n').length, 3)
+    await Promise.all([one.cli('approve', one.id(), first), two.cli('approve', two.id(), second)])
+    assert.deepEqual(await Promise.all(runs), [0, 0])
+    assert.deepEqual([git(one.source, 'rev-parse', `deadflow/${one.id()}`), git(one.source, 'rev-parse', `deadflow/${two.id()}`)], [first, second])
+    assert.equal(git(one.source, 'worktree', 'list').split('\n').length, 1)
+    assert.equal(git(one.source, 'rev-parse', 'HEAD'), before)
+    assert.equal(git(one.source, 'status', '--porcelain'), '?? mine.txt')
   })
 
   it('a person can send it back with a reason, and the next version starts over', async () => {
@@ -65,7 +89,7 @@ describe('flow', { concurrency: 5 }, () => {
     await t.until('decision.refused')
     await t.cli('approve', t.id(), second)
     assert.equal(await run, 0)
-    assert.match(git(t.file('repo'), 'show', 'main:work.txt'), /sent it back: the list jumps/)
+    assert.match(git(t.source, 'show', `${second}:work.txt`), /sent it back: the list jumps/)
     assert.deepEqual(['develop', 'tests', 'review', 'qa'].map(t.calls), [2, 2, 2, 2])
   })
 
@@ -76,7 +100,8 @@ describe('flow', { concurrency: 5 }, () => {
     if (how === 'git-stops') { await run; run = t.cli('resume', t.id()) }
     const { commit } = await t.until('approval.requested')
     assert.equal(t.read('ran.txt'), '')
-    assert.doesNotMatch(t.read('repo/.git/config'), /fsmonitor/)
+    assert.match(t.read('repo/.git'), /^gitdir: /)
+    assert.doesNotMatch(readFileSync(join(t.source, '.git/config'), 'utf8'), /fsmonitor/)
     // What the inner repository held is part of the change like any other file, or was dropped with the unfinished round.
     assert.equal(git(t.file('repo'), 'ls-tree', '-r', '--name-only', commit, 'inner'), how === 'git' ? 'inner/b.txt' : '')
     assert.ok(!existsSync(t.file('git')))
@@ -91,6 +116,8 @@ describe('flow', { concurrency: 5 }, () => {
     assert.equal(t.calls('develop'), commits)
     assert.ok(t.events().some(e => e.kind === 'rounds.exhausted'))
     assert.ok(!t.events().some(e => e.kind === 'approval.requested'))
+    assert.equal(git(t.source, 'branch', '--format=%(refname:short)'), 'main')
+    assert.equal(git(t.source, 'rev-parse', `refs/deadflow/${t.id()}`), t.events().findLast(e => e.kind === 'commit')!.commit)
   })
 
   it('"could not verify" is not a pass, uses no round, and only that check is repeated', async () => {
@@ -227,7 +254,7 @@ describe('flow', { concurrency: 5 }, () => {
       await t.cli('approve', t.id(), commit)
       assert.equal(await again, 0)
       assert.equal(t.events().filter(e => e.kind === 'commit').length, 1)
-      assert.deepEqual(git(t.file('repo'), 'ls-tree', '--name-only', 'main').split('\n'), ['.deadflow', 'a.txt', 'work.txt'])
+      assert.deepEqual(git(t.source, 'ls-tree', '--name-only', commit).split('\n'), ['.deadflow', 'a.txt', 'work.txt'])
       assert.equal(t.events().at(-1)!.kind, 'run.finished')
     })
 })

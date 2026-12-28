@@ -66,9 +66,10 @@ describe('delivery', { concurrency: 3 }, () => {
     assert.equal(git(t.github, 'rev-parse', `${branch}^`), start)
     assert.equal(git(t.github, 'rev-parse', 'main'), start)
     assert.deepEqual(git(t.github, 'ls-tree', '--name-only', branch).split('\n'), ['a.txt', 'work.txt'])
-    assert.equal(git(t.github, 'rev-parse', `${branch}:work.txt`), git(join(t.root, 'runs', t.id()!, 'repo'), 'rev-parse', `${commit}:work.txt`))
+    assert.equal(git(t.github, 'rev-parse', `${branch}:work.txt`), git(t.repo, 'rev-parse', `${commit}:work.txt`))
     assert.equal(git(t.github, 'show', '-s', '--format=%an', branch), 'Person')
     assert.equal(git(t.repo, 'rev-parse', 'HEAD'), local)
+    assert.equal(git(t.repo, 'branch', '--format=%(refname:short)'), 'main', 'the branch is on GitHub')
   })
 
   it('work that sits on commits GitHub does not have is refused before spending anything', async () => {
@@ -77,6 +78,7 @@ describe('delivery', { concurrency: 3 }, () => {
     const { code, errors } = await t.cli('new', t.repo, 'fix')
     assert.notEqual(code, 0)
     assert.match(errors, /commits that are not in main of nobody\/test/)
+    assert.equal(git(t.repo, 'branch', '--format=%(refname:short)'), 'main'); assert.equal(git(t.repo, 'worktree', 'list').split('\n').length, 1)
     assert.equal(t.id(), undefined)
   })
 

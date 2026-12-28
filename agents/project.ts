@@ -25,7 +25,7 @@ export type Project = {
     { /** Whatever the script leaves in a folder, for a tool of the project. */ kind: 'build', package: string, tool: Tool | Tool[] } |
     { kind: 'api', file: string, /** Service under test. */ app: string, /** Service that has Node, where the tester's scripts run. */ client: string,
       /** Services the tester may stop, to see what happens when they fail. */ can_stop: string[] })
-  /** What happens once approved: a merge in the run's own clone, or a pull request into the branch the run started from. */
+  /** What happens once approved: a branch left in the repository, or a pull request into the branch the run started from. */
   delivery: 'merge' | { kind: 'pull-request', /** OWNER/NAME on GitHub. */ repository: string }
 }
 

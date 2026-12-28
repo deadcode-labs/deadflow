@@ -10,14 +10,14 @@ const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: JS
 const id = z.string().describe('Run id, like r4u7i18x')
 
 const server = new McpServer({ name: 'deadflow', version: '0.1.0' }, { instructions:
-  'DeadFlow takes a change request through analysis, development and the checks its project asks for (tests, code review, QA using it), in a separate clone. ' +
+  'DeadFlow takes a change request through analysis, development and the checks its project asks for (tests, code review, QA using it), in a Git worktree of its own. ' +
   'Flow: pedir_cambio, then ver_estado every few minutes (a run takes 10 to 30) until it is waiting_for_person. ' +
   'Then tell the person what was found, any criterion nobody saw met or tests that got weaker, and what approving will do, and give them the app if there is one, the command to see the change and the approval command. Approving is theirs alone: never do it for them, by any means.' })
 
 server.registerTool('pedir_cambio', {
   description: 'Starts a run for one feature, bug fix or task and returns its id at once; the run goes on by itself, even if this chat closes. ' +
     'It spends the person\'s Claude and Codex subscriptions, so call it once per request they made. The project has to say how it is worked on in a committed .deadflow/flow.json.',
-  inputSchema: { repo: z.string().describe('Absolute path of the Git repository. It is cloned, never modified'),
+  inputSchema: { repo: z.string().describe('Absolute path of the Git repository. The run works in a worktree of it, on its own branch'),
     pedido: z.string().trim().min(1).describe('The request in the person\'s own words') },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
 }, async ({ repo, pedido }: { repo: string, pedido: string }) => {
@@ -44,7 +44,7 @@ server.registerTool('devolver', {
 })
 
 server.registerTool('cancelar', {
-  description: 'Stops a run for good; it cannot be resumed. Its files are kept. Only when the person asked for it.',
+  description: 'Stops a run for good; it cannot be resumed. Its log and its versions are kept. Only when the person asked for it.',
   inputSchema: { id }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
 }, async ({ id }: { id: string }) => {
   await cancel(id)

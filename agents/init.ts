@@ -1,5 +1,5 @@
 // deadflow init: writes the .deadflow folder of a project and tries it before handing it over.
-// Everything happens in a temporary copy of the last commit. The project only receives the folder, uncommitted, for the person to look at.
+// Everything happens in a temporary worktree of the last commit. The project only receives the folder, uncommitted, for the person to look at.
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, closeSync, rmSync } from 'node:fs'
@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context, Parts } from './flow.ts'
 import { checkout, load, type Project } from './project.ts'
+import { removeWorktree, repositoryOf } from './run.ts'
 
 /** What Claude answers: `stop` says why no configuration can work, and is empty otherwise. */
 export type Setup = { summary: string, missing: string[], stop: string }
@@ -41,7 +42,7 @@ function executable(folder: string) {
 }
 
 export async function init(source: string, signal: AbortSignal, say: (line: string) => void): Promise<Result> {
-  const git = (cwd: string, ...args: string[]) => execFileSync('/usr/bin/git', ['-C', cwd, '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false',
+  const git = (cwd: string, ...args: string[]) => execFileSync('/usr/bin/git', ['-C', cwd, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false',
     '-c', 'user.name=DeadFlow', '-c', 'user.email=deadflow@localhost.invalid', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const maybe = (...args: string[]) => { try { return git(source, ...args) } catch { return '' } }
   const repo = maybe('rev-parse', '--show-toplevel'), head = maybe('rev-parse', '--verify', '-q', 'HEAD')
@@ -51,31 +52,30 @@ export async function init(source: string, signal: AbortSignal, say: (line: stri
   const dirty = maybe('status', '--porcelain', '--', ':(top)', ':(top,exclude).deadflow') !== ''
   const parts: Parts = (await import(process.env.DEADFLOW_PARTS ?? join(import.meta.dirname, 'real.ts'))).default
 
-  const dir = mkdtempSync(join(tmpdir(), 'deadflow-init-')), clone = join(dir, 'repo'), out = join(dir, 'out')
+  const dir = mkdtempSync(join(tmpdir(), 'deadflow-init-')), tree = join(dir, 'repo'), out = join(dir, 'out')
   const ended = new AbortController(), id = 'i' + randomBytes(3).toString('hex')
   try {
-    git(repo, 'clone', '-q', '--no-local', '--single-branch', repo, clone)
-    git(clone, 'remote', 'remove', 'origin')
-    git(clone, 'checkout', '-q', '--detach', head)
+    // With no branch: the commits made to try the folder belong to nobody, and Git drops them in time.
+    git(repo, 'worktree', 'add', '-q', '--detach', tree, head)
     mkdirSync(out)
     // Claude works on plain files, with no Git data it could change. Of what it leaves, only .deadflow is used.
-    const work = checkout(clone, head, join(dir, 'work')), written = join(work, '.deadflow')
+    const work = checkout(tree, head, join(dir, 'work')), written = join(work, '.deadflow')
     if (existing) { rmSync(written, { recursive: true, force: true }); cpSync(target, written, { recursive: true }) }
     const delivery = deliveryFor(maybe('remote', 'get-url', 'origin'))
     let setup: Setup = { summary: '', missing: [], stop: '' }, problem = ''
 
     /** The configuration as a commit, to try it. Text is why it cannot be used: once in the project it counts as looked at, so that one never gets there. */
     const accept = async (): Promise<{ c: Context, commit: string } | string> => {
-      git(clone, 'checkout', '-q', '--detach', head)
-      rmSync(join(clone, '.deadflow'), { recursive: true, force: true })
-      cpSync(written, join(clone, '.deadflow'), { recursive: true })
-      git(clone, 'add', '-A', '-f', '--', '.deadflow')
-      git(clone, 'commit', '-q', '--allow-empty', '-m', 'Configure DeadFlow')
-      const commit = git(clone, 'rev-parse', 'HEAD')
+      git(tree, 'checkout', '-q', '--detach', head)
+      rmSync(join(tree, '.deadflow'), { recursive: true, force: true })
+      cpSync(written, join(tree, '.deadflow'), { recursive: true })
+      git(tree, 'add', '-A', '-f', '--', '.deadflow')
+      git(tree, 'commit', '-q', '--allow-empty', '-m', 'Configure DeadFlow')
+      const commit = git(tree, 'rev-parse', 'HEAD')
       let project
-      try { project = load(clone, commit); if (!existing) settled(project, delivery) }
-      catch (e) { return (e as Error).message.replaceAll(clone, 'the project') }
-      const c: Context = { run: { id, request: '', base: commit, parts: '', dir }, project, repo: clone, out,
+      try { project = load(tree, commit); if (!existing) settled(project, delivery) }
+      catch (e) { return (e as Error).message.replaceAll(tree, 'the project') }
+      const c: Context = { run: { id, request: '', base: commit, parts: '', dir }, project, repo: tree, out,
         signal: AbortSignal.any([signal, ended.signal]), returned: [], earlier: '', weaker: '', note: async () => {} }
       return (existing ? undefined : await parts.refuses(c, commit)) ?? { c, commit }
     }
@@ -125,6 +125,7 @@ export async function init(source: string, signal: AbortSignal, say: (line: stri
     }
   } finally {
     ended.abort()
+    if (existsSync(tree)) try { removeWorktree(repositoryOf(repo), tree) } catch (e) { say(`The worktree ${tree} could not be removed: ${(e as Error).message}`) }
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }

@@ -24,7 +24,7 @@ node --test --test-timeout=60000 --test-name-pattern='second engine' core/test/e
 
 This takes reading `core/main.blood`, `agents/flow.ts` and `agents/run.ts` together:
 
-1. `run.ts` (`create`, `start`) makes the clone and `run.json`, and launches the engine with the log, the hook and `flow.ts`. The engine launches the last two as child processes.
+1. `run.ts` (`create`, `start`) makes the worktree and `run.json`, and launches the engine with the log, the hook and `flow.ts`. The engine launches the last two as child processes.
 2. **The stdout of `flow.ts` is the protocol**: one JSON report per line, with a consecutive `n`. A stray `console.log` in the flow or in anything it imports breaks the run. Diagnostics go to stderr, which ends up in `engine.log` when the engine is detached.
 3. The engine passes each report through `fact_of` and `Gate.apply`, saves it and only then tells the hook. `emit` in `flow.ts` waits until it reads its own `n` in `events.jsonl`, and returns the `kind` that was saved. That can be a refusal (`report.refused`, `integration.refused`), so steps the gate can refuse use `accepted`, which throws.
 4. The person's answers do not go through the flow. `answer` in `run.ts` leaves `events.jsonl.approve`, `.return` or `.cancel` next to the log, written with a rename, and the engine polls for them.
