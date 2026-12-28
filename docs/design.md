@@ -6,7 +6,7 @@ Why DeadFlow is built this way, and what is missing. What it does today is in [f
 
 DeadFlow is an experiment. It is worth continuing if an agent solves a request without anyone choosing the files for it, another one finds defects by using the result, and an external UI can follow everything. It is worth dropping if QA approves broken things, or if checking the result costs more than making the change.
 
-So it is only an engine: it has no interface, and exposes [events](events.md) so that one can be built on top.
+So the engine has no interface, and exposes [events](events.md) so that one can be built on top. The page that `deadflow view` opens is built that way: it reads the log like any other program would.
 
 ## Decisions
 
@@ -40,6 +40,7 @@ So it is only an engine: it has no interface, and exposes [events](events.md) so
 - If the engine dies suddenly and an agent ignores the closing of its input, that agent can be left running.
 - Recovery was tested by killing the engine, not by cutting the power.
 - Codex can read the whole disk while it reviews, although it cannot write.
+- Nothing notifies the person that a run waits for them. They have to look.
 - Asking for a yes in a terminal does not stop an agent that imitates one.
 - Claude cannot compile while it develops, so a compilation error costs a version.
 - Answers for each criterion and the comparison of tests have been tested only with simulated agents.

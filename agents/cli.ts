@@ -6,13 +6,15 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { root } from './run.ts'
-import { ask, cancel, decide, describe, events, resume, runs, saved, state } from './state.ts'
+import { serve } from '../viewer/server.ts'
+import { ask, cancel, clean, decide, describe, events, resume, runs, saved, state } from './state.ts'
 
 const usage = `usage: deadflow [COMMAND]
   deadflow                          the runs, the newest first
   deadflow new [REPO] "REQUEST"     start a run; REPO is this folder if left out
   deadflow status ID [--full]       what tests, review and QA said, and what comes next
   deadflow watch [ID]               follow a run; Ctrl-C stops watching, not the run
+  deadflow view                     open a web page with the runs; it only reads
   deadflow diff [ID]                the change that waits for you
   deadflow approve [ID] [COMMIT]    show what approving does, ask, and deliver it
   deadflow return [ID] "REASON"     send the change back to development
@@ -22,8 +24,6 @@ ID can be its first letters, or left out when only one run fits.`
 
 const says: Record<string, string> = { waiting_for_person: 'waits for you', gave_up: 'gave up' }
 const label = (name: string) => says[name] ?? name
-// Notes come from models and from the project's own output: they must not be able to move the cursor or hide text.
-const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '')
 const print = (text = '') => console.log(clean(text))
 const short = (text: string, size: number) => { const line = text.split('\n')[0]; return line.length > size ? line.slice(0, size - 1) + '…' : line }
 class Usage extends Error {}
@@ -130,6 +130,13 @@ async function main([command, ...args]: string[]): Promise<number> {
       upTo(1)
       const id = pick(args[0], ['working', 'waiting_for_person', 'stopped'])
       await watch(id); print(); status(id)
+      return 0
+    }
+    case 'view': {
+      upTo(0)
+      const { url } = await serve()
+      print(`${url}\nCtrl-C closes it; the runs go on.`)
+      if (process.stdout.isTTY) spawn('/usr/bin/open', [url], { stdio: 'ignore' })
       return 0
     }
     case 'diff': {

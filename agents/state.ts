@@ -8,6 +8,8 @@ import type { Run } from './flow.ts'
 import { notices, type Event } from './notices.ts'
 import { answer, create, root, start } from './run.ts'
 
+// Notes come from models and from the project's own output: they must not be able to move the cursor or hide text.
+export const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '')
 export const log = (id: string) => join(root, id, 'events.jsonl')
 export const events = (id: string): Event[] => existsSync(log(id)) ? readFileSync(log(id), 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)) : []
 export const saved = (id: string): Run => JSON.parse(readFileSync(join(root, id, 'run.json'), 'utf8'))

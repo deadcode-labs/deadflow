@@ -101,6 +101,16 @@ Before a real run, clear both variables: `unset DEADFLOW_PARTS DEADFLOW_RUNS`.
    deadflow approve      # or: deadflow return "what is wrong"
    ```
 
+   Or see it in the browser, with every version, what each check found and the change itself:
+
+   ```sh
+   deadflow view
+   ```
+
+   The page only reads. It shows the command to approve or return, and you run it in your terminal.
+
+**Nothing notifies you when a change waits for your approval.** `deadflow` lists the runs that wait, and the page puts them first.
+
 A request took between 10 and 17 minutes to reach approval in the first real runs.
 
 | Command | What it does |
@@ -109,6 +119,7 @@ A request took between 10 and 17 minutes to reach approval in the first real run
 | `deadflow new [REPO] "REQUEST"` | Starts a run. `REPO` is the current folder if left out |
 | `deadflow watch [ID]` | Follows a run until it needs you or ends. Ctrl-C stops watching, not the run |
 | `deadflow status ID [--full]` | What tests, review and QA said, and what comes next |
+| `deadflow view` | Opens a page with the runs, only on this computer. Ctrl-C closes it, not the runs |
 | `deadflow diff [ID]` | The change that waits for you |
 | `deadflow approve [ID] [COMMIT]` | Shows what approving will do, asks, and delivers |
 | `deadflow return [ID] "REASON"` | Sends the change back to development |

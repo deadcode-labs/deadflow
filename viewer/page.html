@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeadFlow</title>
+<link rel="stylesheet" href="page.css">
+<body>
+<nav aria-label="Runs"><h1>DeadFlow</h1><div id="runs"></div></nav>
+<main>
+  <p id="offline" role="status" hidden>The viewer stopped answering. Start it again with <code>deadflow view</code>; the runs go on without it.</p>
+  <header id="head"></header>
+  <section id="now" aria-label="What happens now"></section>
+  <section id="board" aria-label="Versions and stages"></section>
+  <div class="below"><section id="cell" aria-label="The chosen stage"></section><section id="criteria" aria-label="Criteria"></section></div>
+  <section id="log"></section>
+</main>
+<script type="module" src="page.js"></script>

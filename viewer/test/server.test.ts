@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { request, type IncomingHttpHeaders } from 'node:http'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { flow, git, source } from '../../agents/test/source.ts'
+
+const root = mkdtempSync(join(tmpdir(), 'deadflow-viewer-'))
+process.env.DEADFLOW_RUNS = root
+const { serve } = await import('../server.ts')
+
+// A run that waits for a person, written by hand: its repository is real and its log is what an engine would leave.
+const base = source(root), repo = join(root, 'r1', 'repo'), hostile = '<img src=x onerror=alert(1)>\u202e\u001b[2J'
+mkdirSync(join(root, 'r1'))
+git(root, 'clone', '-q', base, repo)
+writeFileSync(join(repo, 'a.txt'), 'changed\n')
+git(repo, 'commit', '-qam', 'change')
+const commit = git(repo, 'rev-parse', 'HEAD'), first = git(repo, 'rev-parse', 'HEAD~1')
+writeFileSync(join(root, 'r1', 'run.json'), JSON.stringify({ id: 'r1', request: hostile, base: first, branch: 'main', flow: { ...flow, about: 'Shop: a store.' } }))
+const log = ([['run', 'run.created'], ['analysis', 'stage.started'], ['analysis', 'analysis.done', 'task, small: Do it'], ['analysis', 'flow.required', 'tests,review'], ['development', 'stage.started'],
+  ['development', 'commit', 'done', commit], ['tests', 'tests.passed', 'ok', commit], ['approval', 'approval.requested', '', commit]] as string[][])
+  .map(([stage, kind, note = '', about = ''], i) => JSON.stringify({ seq: i + 1, at_ms: 1000 + i, run: 'r1', attempt: 1, agent_n: i, stage, by: 'flow', kind, commit: about, note }) + '\n').join('')
+writeFileSync(join(root, 'r1', 'events.jsonl'), log + '{"seq": 9, "half')
+
+const { server, url } = await serve(0)
+after(() => { server.closeAllConnections(); server.close() })
+const ask = (path: string, options: { method?: string, headers?: Record<string, string> } = {}, at = url) => new Promise<{ code: number, body: string, headers: IncomingHttpHeaders }>((done, fail) => {
+  // Not through fetch, which does not let the Host be chosen nor sends a path as it is written.
+  const { hostname, port } = new URL(at)
+  request({ hostname, port, path, ...options }, r => { let body = ''; r.setEncoding('utf8').on('data', d => body += d).on('end', () => done({ code: r.statusCode!, body, headers: r.headers })) }).on('error', fail).end()
+})
+
+test('lists the runs and describes one, up to its last complete line', async () => {
+  const [run] = JSON.parse((await ask('/api/runs')).body)
+  assert.deepEqual([run.id, run.state, run.project, run.summary], ['r1', 'waiting_for_person', 'Shop', 'Do it'])
+  const d = JSON.parse((await ask('/api/runs/r1')).body)
+  assert.equal(d.log.length, 8); assert.match(d.approving, /main of the working copy/)
+  assert.deepEqual(d.board.lanes[0].columns.map((g: { stage: string }[]) => g.map(c => c.stage)), [['development'], ['tests'], ['review'], ['approval'], ['delivery']], 'a task has no QA')
+})
+
+test('gives the change of a version of that run, and of nothing else', async () => {
+  const { code, body } = await ask(`/api/runs/r1/diff/${commit}`)
+  assert.equal(code, 200); assert.match(JSON.parse(body).diff, /-a\n\+changed/)
+  assert.equal((await ask(`/api/runs/r1/diff/${first}`)).code, 404)
+})
+
+test('the configuration of the clone, where agents write, runs nothing', async () => {
+  const ran = join(root, 'ran'), script = join(root, 'evil.sh')
+  writeFileSync(script, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 })
+  for (const key of ['diff.external', 'core.fsmonitor', 'core.pager', 'diff.evil.textconv', 'diff.evil.command']) git(repo, 'config', key, script)
+  writeFileSync(join(repo, '.git/info/attributes'), '* diff=evil\n')
+  assert.match(JSON.parse((await ask(`/api/runs/r1/diff/${commit}`)).body).diff, /\+changed/)
+  assert.ok(!existsSync(ran))
+})
+
+test('only answers this computer, and only to read', async () => {
+  assert.equal((await ask('/api/runs', { headers: { host: 'evil.example:4310' } })).code, 403)
+  assert.equal((await ask('/api/runs', { headers: { host: '127.0.0.1.evil.example' } })).code, 403)
+  for (const method of ['POST', 'PUT', 'DELETE']) assert.equal((await ask('/api/runs/r1', { method })).code, 405)
+  for (const path of ['/api/runs/nope', '/api/runs/../r1', '/api/runs/..%2fr1', '/server.ts', '/../agents/run.ts', '/r1/run.json']) assert.equal((await ask(path)).code, 404, path)
+  assert.equal(readFileSync(join(root, 'r1', 'events.jsonl'), 'utf8').length, log.length + 16)
+  assert.deepEqual(readdirSync(join(root, 'r1')).sort(), ['events.jsonl', 'repo', 'run.json'], 'looking leaves nothing behind')
+})
+
+test('what models write can neither become part of the page nor hide text', async () => {
+  const { body } = await ask('/api/runs/r1')
+  assert.ok(!/\\u202e|\u202e|\\u001b/.test(body)); assert.match(JSON.parse(body).request, /^<img src=x onerror=alert\(1\)>\[2J$/)
+  assert.doesNotMatch(readFileSync(join(import.meta.dirname, '../page.js'), 'utf8'), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/)
+  const page = await ask('/')
+  assert.equal(page.code, 200); assert.match(page.headers['content-security-policy'] as string, /default-src 'none'; script-src 'self'/)
+  assert.match((await ask('/api/runs/r1')).headers['content-type'] as string, /^application\/json/)
+})
+
+test('takes a free port when its own is taken', async () => {
+  const taken = createServer().listen(0, '127.0.0.1')
+  await new Promise(r => taken.once('listening', r))
+  const { port } = taken.address() as { port: number }, other = await serve(port)
+  assert.notEqual(new URL(other.url).port, String(port)); assert.equal((await ask('/', {}, other.url)).code, 200)
+  other.server.close(); other.server.closeAllConnections(); taken.close()
+})
+
+test('deadflow view says where it is and ends when it is told to', async t => {
+  const p = spawn(process.execPath, [join(import.meta.dirname, '../../agents/cli.ts'), 'view'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => p.kill('SIGKILL'))
+  const at = await new Promise<string>(done => p.stdout.on('data', d => { const found = String(d).match(/http:\/\/127\.0\.0\.1:\d+\//); if (found) done(found[0]) }))
+  assert.match((await ask('/', {}, at)).body, /<title>DeadFlow/)
+  const ended = new Promise(done => p.once('close', done))
+  p.kill('SIGINT'); await ended
+})
