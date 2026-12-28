@@ -24,6 +24,7 @@ Each fact lives in one of them; link to it from the others. `notes/` and `work/`
 | `agents/kinds.ts`, `agents/compose.ts`, `agents/api-tools.ts` | Tests and QA on the version under test, for each kind of project. |
 | `agents/tools.ts`, `agents/kymo.ts`, `agents/simulator.ts` | What the tester uses: the tools DeadFlow brings, those a project declares, a private browser and a simulator of the run. |
 | `agents/swift.ts`, `agents/package.ts`, `agents/exec.ts` | Isolated Swift tests, packaging the test app and running programs with a clean environment. |
+| `agents/git.ts` | Git where agents write, without the programs that the person's repository configures. |
 | `agents/accounts.ts` | Checks that Claude and Codex use the quota included in a personal subscription, before sending them the request. |
 | `agents/criteria.ts`, `agents/notices.ts`, `agents/weaker.ts` | Frozen criteria, notices and comparison of tests. `weakening.py` is an unchanged copy from ODD-H 0.22.0: change it there and copy it again. |
 | `agents/cli.ts`, `agents/mcp.ts`, `agents/state.ts`, `agents/run.ts` | Command and MCP server, shared state, creating runs and talking to the engine. |

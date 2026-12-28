@@ -8,6 +8,7 @@ import { answers, freeze, told, unchanged } from './criteria.ts'
 import { pullRequest } from './deliver.ts'
 import { notices, reported, type Event } from './notices.ts'
 import type { Setup } from './init.ts'
+import { guarded } from './git.ts'
 import { tidy } from './run.ts'
 import { legacy, type Check, type Project, type Type } from './project.ts'
 import { weaker } from './weaker.ts'
@@ -71,10 +72,10 @@ async function emit(stage: string, by: string, kind: string, commit = '', note =
     await sleep(20, undefined, { signal: stop.signal })
   }
 }
-const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false',
+const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-c', 'commit.gpgsign=false',
   // Nothing may go on writing in .git while it is copied.
   '-c', 'gc.auto=0', '-c', 'maintenance.auto=false',
-  '-c', 'user.name=DeadFlow', '-c', 'user.email=deadflow@localhost.invalid', ...args], { cwd: repo, encoding: 'utf8' }).trim()
+  '-c', 'user.name=DeadFlow', '-c', 'user.email=deadflow@localhost.invalid', ...args], { cwd: repo, env: guarded(repo), encoding: 'utf8' }).trim()
 const gitDir = join(repo, '.git'), kept = join(dir, 'git')
 /** Git runs programs named in its own files, and development can write in the worktree. So its .git, a file that says where the repository is,
  * is copied outside before each round. In a run with a clone it is the whole folder... */

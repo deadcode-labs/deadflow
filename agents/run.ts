@@ -7,12 +7,13 @@ import { existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writ
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { deliverable } from './deliver.ts'
+import { guarded } from './git.ts'
 import { load } from './project.ts'
 
 const here = import.meta.dirname
 export const root = process.env.DEADFLOW_RUNS ?? join(homedir(), 'Library/Caches/DeadFlow/runs')
 
-const git = (at: string, ...args: string[]) => execFileSync('/usr/bin/git', ['-C', at, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], { encoding: 'utf8' }).trim()
+const git = (at: string, ...args: string[]) => execFileSync('/usr/bin/git', ['-C', at, ...args], { env: guarded(at), encoding: 'utf8' }).trim()
 /** The repository itself, even from one of its worktrees, which can be gone before the run ends. */
 export function repositoryOf(folder: string) {
   const common = git(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir')

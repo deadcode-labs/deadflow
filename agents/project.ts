@@ -1,5 +1,6 @@
 // What a project says about its own flow: the .deadflow folder of the commit a run starts from.
 // It is read once, from that commit, so nothing an agent edits later changes how it is judged.
+import { guarded } from './git.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, posix } from 'node:path'
@@ -95,6 +96,6 @@ export function checkout(repo: string, commit: string, root: string) {
   mkdirSync(tree, { recursive: true })
   for (const made of ['home', 'tmp', 'salida']) rmSync(join(root, made), { recursive: true, force: true })
   execFileSync('/usr/bin/git', ['--git-dir=' + join(repo, '.git'), '--work-tree=' + tree, 'read-tree', '--reset', '-u', commit],
-    { env: { PATH: '/usr/bin:/bin', GIT_INDEX_FILE: join(root, 'index') } })
+    { env: { ...guarded(repo, { PATH: '/usr/bin:/bin' }), GIT_INDEX_FILE: join(root, 'index') } })
   return tree
 }
