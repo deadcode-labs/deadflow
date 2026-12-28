@@ -68,6 +68,7 @@ Claude edits files in the clone, on a branch of the run. It cannot run commands.
 
 - It starts from the last version. Whatever an interrupted attempt left half done is dropped.
 - Its changes to `.deadflow/` are discarded before the commit: it cannot change how it is judged.
+- What it leaves in the clone's `.git` is discarded too, and a repository created inside the clone becomes a plain folder. Git runs programs named in those files.
 - Ending without changing anything is an error.
 
 ### Tests
@@ -172,6 +173,7 @@ Each run has its folder, `~/Library/Caches/DeadFlow/runs/ID`:
 | `run.json` | The request, the starting commit and branch, and the project's flow as it was then |
 | `engine.log` | What the engine, the flow and the hook wrote as errors |
 | `repo/` | The clone, with the branch `deadflow/ID` |
+| `git/` | Only while development works: the clone's `.git`, put back when it ends |
 | `out/analysis.json` | The complete analysis, with the plan |
 | `out/review-COMMIT.json`, `out/qa-COMMIT.json` | The final verdict of each check |
 | `out/feedback-COMMIT.md` | What development was told about a rejected version |

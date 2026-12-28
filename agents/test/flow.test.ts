@@ -69,6 +69,21 @@ describe('flow', { concurrency: 5 }, () => {
     assert.deepEqual(['develop', 'tests', 'review', 'qa'].map(t.calls), [2, 2, 2, 2])
   })
 
+  for (const how of ['git', 'git-stops'])
+  it(`nothing development leaves in Git runs or stays (${how})`, async () => {
+    const t = setup(`develop:${how}`)
+    let run = t.cli('new', t.source, 'fix')
+    if (how === 'git-stops') { await run; run = t.cli('resume', t.id()) }
+    const { commit } = await t.until('approval.requested')
+    assert.equal(t.read('ran.txt'), '')
+    assert.doesNotMatch(t.read('repo/.git/config'), /fsmonitor/)
+    // What the inner repository held is part of the change like any other file, or was dropped with the unfinished round.
+    assert.equal(git(t.file('repo'), 'ls-tree', '-r', '--name-only', commit, 'inner'), how === 'git' ? 'inner/b.txt' : '')
+    assert.ok(!existsSync(t.file('git')))
+    await t.cli('approve', t.id(), commit)
+    assert.equal(await run, 0)
+  })
+
   for (const [fake, commits] of [['qa:failed,review:passed,review:failed,qa:passed,tests:failed,qa:failed', 4], ['tests:failed,'.repeat(9), 6]] as const)
   it(`stops when the rounds run out, after ${commits} commits`, async () => {
     const t = setup(fake)
