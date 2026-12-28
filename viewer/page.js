@@ -72,7 +72,10 @@ function drawTitle() {
 
 const command = text => el('div', { class: 'command' }, el('code', {}, text), el('button', { onclick: async e => {
   const button = e.currentTarget
-  await navigator.clipboard.writeText(text); button.textContent = 'Copied'; setTimeout(() => button.textContent = 'Copy', 1500)
+  // A browser can refuse the clipboard: then the command is left selected.
+  try { await navigator.clipboard.writeText(text); button.textContent = 'Copied' }
+  catch { getSelection().selectAllChildren(button.previousSibling); button.textContent = 'Selected, press ⌘C' }
+  setTimeout(() => button.textContent = 'Copy', 3000)
 } }, 'Copy'))
 
 function drawNow() {
