@@ -1,0 +1,53 @@
+# Design
+
+Why DeadFlow is built this way, and what is missing. What it does today is in [flow.md](flow.md).
+
+## The question it answers
+
+DeadFlow is an experiment. It is worth continuing if an agent solves a request without anyone choosing the files for it, another one finds defects by using the result, and an external UI can follow everything. It is worth dropping if QA approves broken things, or if checking the result costs more than making the change.
+
+So it is only an engine: it has no interface, and exposes [events](events.md) so that one can be built on top.
+
+## Decisions
+
+**The engine is separate from the agents.** The engine, in Blood, saves the events, takes the person's answers and refuses what lacks evidence. The agents, in TypeScript, run as another process and talk to it with lines of JSON. A defect in the flow cannot deliver something that was not checked. If Blood stops being a good choice, only the engine has to be rewritten, with the same contract.
+
+**The log is the only state.** The flow reads the whole log, does the next missing thing and reads it again. Resuming after a crash is the same as going on.
+
+**Evidence belongs to a commit.** Tests, review, QA and approval name the version they are about. A new version starts without any. The rule is small enough to check in every state of its model, which `core/tests.blood` does.
+
+**No model approves its own work.** Claude develops, and Codex reviews and tests. Every delivery waits for a person, whatever the type of request.
+
+**Reviewing and using are different checks.** The reviewer reads the code. The tester uses the result without seeing it, and finds things that reading does not show.
+
+**Agents describe, the code decides.** A reviewer that can only say "passes" or "fails" never ends, because there is always one more rare case. Agents say how common and how harmful each defect is, and a [fixed rule](flow.md#how-a-verdict-is-reached) works out the result. What is both unusual and minor does not stop the work: the person reads it before approving. That classification varies between runs, so those notices matter.
+
+**The criteria are frozen.** They are numbered when analysis ends, and review and QA answer for each one. If nobody saw one met, the person is told.
+
+**Weaker tests are a warning.** The existing tests are compared with those of the starting point. The comparison can be wrong both ways, and does not see an expected value that changed, so it rejects nothing by itself.
+
+**"Could not verify" is not a pass.** It does not blame the code either: the attempt stops, and resuming repeats that check.
+
+**A technical failure does not use up a round.** A model's limit or a network error says nothing about the code.
+
+**The project describes itself.** Its configuration is committed with its code and read from the starting commit, so an agent cannot change how it is judged.
+
+**Hooks only watch.** If one fails or is slow, the run goes on. Answers come in through another way.
+
+## Known limits
+
+- A process that leaves the agent's group survives cancelling.
+- If the engine dies suddenly and an agent ignores the closing of its input, that agent can be left running.
+- Recovery was tested by killing the engine, not by cutting the power.
+- Codex can read the whole disk while it reviews, although it cannot write.
+- Asking for a yes in a terminal does not stop an agent that imitates one.
+- Claude cannot compile while it develops, so a compilation error costs a version.
+- Answers for each criterion and the comparison of tests have been tested only with simulated agents.
+
+## Not done yet
+
+- **Large features**: a plan divided in parts, approved by a person before development. Today the size is noted and changes nothing.
+- **Questions during a run**: waiting for an answer when a product decision changes the result.
+- **More kinds of QA**: websites and games.
+- **More kinds of delivery**: a build or a deployment, and a release step.
+- **A read-only 3D viewer** that shows the state of a run. Approving, returning and cancelling would stay outside it.

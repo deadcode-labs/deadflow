@@ -1,0 +1,44 @@
+namespace deadflow
+
+/// One line of the event log. `agent_n` is the agent's own number, or 0 for the engine's events.
+@derive(std.Json, Eq, Show)
+pub struct Event {
+    seq: u64,
+    /// Wall clock, milliseconds since 1970.
+    at_ms: i64,
+    run: str,
+    attempt: u64,
+    agent_n: u64,
+    stage: str,
+    /// Who did it: a participant's name, `engine` or `person`.
+    by: str,
+    kind: str,
+    commit: str,
+    note: str,
+}
+
+@derive(Show)
+pub struct Corrupt { line: u64 }
+
+pub struct Recovered {
+    events: Vec<Event>,
+    /// Bytes up to and including the last complete line; anything after it is a torn write.
+    good: u64,
+}
+
+/// Reads a log. Only an unterminated last line is forgiven; a bad line elsewhere is corruption.
+pub fn recover(bytes: [u8]) -> Recovered fails { Corrupt } {
+    let events: Vec<Event> = []
+    let start: u64 = 0
+    for i in 0..bytes.len() {
+        if bytes[i] == 10 {
+            let n = events.len() + 1
+            let text = std.text.from_utf8_slice(bytes[start..i]) catch { std.Malformed { .. } => fail Corrupt { line: n } }
+            let e = std.json.decode<Event>(text) catch { std.json.Bad { .. } => fail Corrupt { line: n } }
+            if e.seq != n { fail Corrupt { line: n } }
+            events.push(move e)
+            start = i + 1
+        }
+    }
+    Recovered { events: move events, good: start }
+}

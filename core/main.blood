@@ -1,0 +1,233 @@
+namespace deadflow
+
+/// What the agent writes, one JSON object per line.
+@derive(std.Json)
+struct Report { n: u64, stage: str, by: str, kind: str, commit: str, note: str }
+
+@derive(Show)
+pub struct BadAgent { why: str }
+
+linear struct Journal { fd: std.os.Fd, seq: u64, run: str, attempt: u64, gate: Gate }
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("deadflow: $text") }
+
+/// Saves one event and only then returns: whoever is notified can already read it.
+fn Journal.append(mut j: Journal, agent_n: u64, stage: str, by: str, kind: str, commit: str, note: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let e = Event {
+        seq: j.seq + 1, at_ms: std.sys.Clock.wall().ns / 1000000, run: j.run.clone(), attempt: j.attempt, agent_n,
+        stage: stage.clone(), by: by.clone(),
+        kind: kind.clone(), commit: commit.clone(), note: note.clone(),
+    }
+    let line = std.json.encode(e)
+    line.push("\n")
+    std.sys.Fs.write_all(j.fd, line)?
+    std.sys.Fs.sync(j.fd, .Ordered)?
+    j.seq += 1
+}
+
+/// The gate fact an event stands for, if it is one.
+fn fact_of(kind: str, commit: str, note: str) -> Option<Fact> {
+    let id = commit.clone()
+    if kind == "flow.required" { return if needs_of(note) is .Some(needs) { .Some(.Require { needs }) } else { .None } }
+    if kind == "commit" { return .Some(.Commit { id }) }
+    if kind == "tests.passed" { return .Some(.Tests { id, passed: true }) }
+    if kind == "tests.failed" { return .Some(.Tests { id, passed: false }) }
+    if kind == "review.passed" { return .Some(.Review { id, passed: true }) }
+    if kind == "review.failed" || kind == "review.unverified" { return .Some(.Review { id, passed: false }) }
+    if kind == "qa.passed" { return .Some(.Qa { id, passed: true }) }
+    if kind == "qa.failed" || kind == "qa.unverified" { return .Some(.Qa { id, passed: false }) }
+    if kind == "decision.approved" { return .Some(.Approval { id }) }
+    if kind == "decision.returned" { return .Some(.Return { id }) }
+    if kind == "integrated" { return .Some(.Integrate { id }) }
+    .None
+}
+
+/// Tells the hook that `seq` exists. The hook reads the log itself, so a lost or refused
+/// notification costs nothing and a slow hook never holds the engine.
+fn notify(mut hook: std.sys.IoChild, seq: u64) {
+    let _ = hook.write_some("$seq\n") ?? 0
+}
+
+fn start(program: str, args: Vec<str>, move stdout: std.sys.Stream) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Pipe, stdout, stderr: .Inherit, own_group: true, reset_sigpipe: true,
+    })?
+}
+
+fn handle(mut j: Journal, r: Report) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    if r.kind == "integrate" {
+        // The agent only asks. The gate decides.
+        if j.gate.apply(.Integrate { id: r.commit.clone() }) is .Some(next) {
+            j.append(r.n, r.stage, r.by, "integrated", r.commit, r.note)?
+            j.gate = next.clone()
+        } else {
+            j.append(r.n, r.stage, r.by, "integration.refused", r.commit, "missing evidence for this commit")?
+        }
+        return
+    }
+    let .Some(f) = fact_of(r.kind, r.commit, r.note) else {
+        if r.kind == "flow.required" {
+            j.append(r.n, r.stage, r.by, "report.refused", r.commit, "not a flow: ${r.note}")?
+            return
+        }
+        j.append(r.n, r.stage, r.by, r.kind, r.commit, r.note)?
+        return
+    }
+    if f is .Approval { .. } | .Return { .. } | .Integrate { .. } {
+        j.append(r.n, r.stage, r.by, "report.refused", r.commit, "an agent cannot decide this")?
+        return
+    }
+    if j.gate.apply(f) is .Some(next) {
+        j.append(r.n, r.stage, r.by, r.kind, r.commit, r.note)?
+        j.gate = next.clone()
+    } else {
+        j.append(r.n, r.stage, r.by, "report.refused", r.commit, "stale or out of order: ${r.kind}")?
+    }
+}
+
+/// A human answer, written by another process as `PATH.approve` holding the commit it is about.
+fn take_approval(mut j: Journal, path: str) -> bool needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let file = "$path.approve"
+    if !std.sys.Fs.exists(file)? { return false }
+    let commit = std.sys.Fs.read_text(file)?.trim()
+    if j.gate.apply(.Approval { id: commit.clone() }) is .Some(next) {
+        j.append(0, "approval", "person", "decision.approved", commit, "")?
+        j.gate = next.clone()
+    } else {
+        j.append(0, "approval", "person", "decision.refused", commit, "not the current commit")?
+    }
+    std.sys.Fs.remove(file)?
+    true
+}
+
+/// The other human answer: `PATH.return` holds the commit on its first line and the reason after it.
+fn take_return(mut j: Journal, path: str) -> bool needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let file = "$path.return"
+    if !std.sys.Fs.exists(file)? { return false }
+    let commit = ""
+    let reason = ""
+    for line in std.sys.Fs.read_text(file)?.split("\n") {
+        if commit == "" { commit = line.trim() } else { reason.push("$line\n") }
+    }
+    let why = reason.trim()
+    if j.gate.apply(.Return { id: commit.clone() }) is .Some(next) {
+        j.append(0, "approval", "person", "decision.returned", commit, why)?
+        j.gate = next.clone()
+    } else {
+        j.append(0, "approval", "person", "decision.refused", commit, "not the current commit")?
+    }
+    std.sys.Fs.remove(file)?
+    true
+}
+
+/// How one attempt of the agent ended.
+enum Ending { Finished, Cancelled, Failed }
+
+fn Journal.close(move j: Journal) needs { std.sys.Fs } {
+    let Journal { fd, .. } = move j
+    std.sys.Fs.close_quiet(move fd)
+}
+
+/// Every byte of the log, after dropping a last line that was never finished.
+fn load(path: str) -> Recovered needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Corrupt, std.json.Bad } {
+    let fd = std.sys.Fs.open(path, .ReadWriteCreate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.stat_fd(fd)?.len
+    let bytes = std.bytes.Bytes.new()
+    while bytes.len() < size {
+        if std.sys.Fs.read_at(fd, bytes.len(), size - bytes.len(), mut bytes)? == 0 { break }
+    }
+    let old = recover(bytes)?
+    if old.good < bytes.len() { std.sys.Fs.truncate(fd, old.good)? }
+    old
+}
+
+/// Runs the agent until it ends or is cancelled. On every way out its whole process group is
+/// dead before this returns, so whatever is saved next is true.
+fn attend(mut j: Journal, mut hook: std.sys.IoChild, path: str, args: Vec<str>, after: u64) -> Ending
+needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, std.Malformed, BadAgent, std.json.Bad } {
+    let agent = start("node", args, .Capture)?
+    defer std.sys.IoChild.abort(move agent)
+    let last_n = after
+    let buffer = std.bytes.Bytes.new()
+    let cancelled = false
+    while true {
+        if std.sys.Fs.exists("$path.cancel")? { cancelled = true; break }
+        if take_approval(mut j, path)? { notify(mut hook, j.seq) }
+        if take_return(mut j, path)? { notify(mut hook, j.seq) }
+        let got = try { agent.read_stdout_within(mut buffer, 20000000)? } catch {
+            std.sys.IoError { kind, .. } if kind is .TimedOut => continue
+            _ => ?
+        }
+        if got == 0 { break }
+        let from: u64 = 0
+        for i in 0..buffer.len() {
+            if buffer.view_of()[i] == 10 {
+                let r = std.json.decode<Report>(std.text.from_utf8_slice(buffer.view_of()[from..i])?)?
+                from = i + 1
+                if r.n <= last_n { continue }
+                if r.n != last_n + 1 { fail BadAgent { why: "expected ${last_n + 1}, got ${r.n}" } }
+                handle(mut j, r)?
+                last_n = r.n
+                notify(mut hook, j.seq)
+            }
+        }
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(buffer.view_of()[from..buffer.len()])
+        buffer = move rest
+    }
+    // Closing stdin asks politely. The deferred abort then kills whatever is left in the group.
+    agent.close_stdin()
+    let exit = agent.wait_within(300000000)?
+    if cancelled { return .Cancelled }
+    if exit is .Some(.Code { code: 0 }) { .Finished } else { .Failed }
+}
+
+/// deadflow LOG RUN HOOK-SCRIPT AGENT-SCRIPT [AGENT-ARGS...]
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, Corrupt, BadAgent, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 4 { say("usage: deadflow LOG RUN HOOK AGENT [ARGS...]"); return 2 }
+        let path = args[0].clone()
+        let .Some(lock) = std.sys.Fs.try_lock_path(path)? else {
+            say("another engine is using this log")
+            return 3
+        }
+        defer std.sys.Fs.Lock.release(move lock)
+
+        let old = load(path)?
+        let last_n: u64 = 0
+        let attempt: u64 = 0
+        let gate = Gate.empty()
+        let ended = false
+        for e in old.events {
+            if e.agent_n > last_n { last_n = e.agent_n }
+            attempt = e.attempt
+            if fact_of(e.kind, e.commit, e.note) is .Some(f) { gate = gate.apply(f) ?? gate }
+            ended = e.kind == "run.finished" || e.kind == "run.cancelled"
+        }
+        if ended { say("this run already ended"); return 0 }
+
+        let j = Journal { fd: std.sys.Fs.open(path, .Append)?, seq: old.events.len(), run: args[1].clone(), attempt: attempt + 1, gate: move gate }
+        defer Journal.close(move j)
+        let hook = start("node", [args[2].clone(), path.clone()], .Null)?
+        defer std.sys.IoChild.abort(move hook)
+        if attempt > 0 { j.append(0, "run", "engine", "attempt.resumed", "", "after agent event $last_n")? }
+        else { j.append(0, "run", "engine", "run.created", "", "")? }
+        notify(mut hook, j.seq)
+
+        let agent_args: Vec<str> = [args[3].clone(), "$last_n"]
+        for i in 4..args.len() { agent_args.push(args[i].clone()) }
+        match attend(mut j, mut hook, path, agent_args, last_n)? {
+            .Finished => j.append(0, "run", "engine", "run.finished", "", "")?
+            .Cancelled => j.append(0, "run", "engine", "run.cancelled", "", "")?
+            .Failed => j.append(0, "run", "engine", "attempt.failed", "", "the agent stopped without finishing")?
+        }
+        notify(mut hook, j.seq)
+        hook.close_stdin()
+        let _ = hook.wait_within(1000000000)?
+        0
+    }
+}

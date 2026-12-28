@@ -1,0 +1,16 @@
+{
+  "name": "deadflow-agents",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.12" },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.353",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@openai/codex": "0.179.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "6.0.3"
+  }
+}

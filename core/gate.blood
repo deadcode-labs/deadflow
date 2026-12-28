@@ -1,0 +1,105 @@
+namespace deadflow
+
+/// What stands between a change and its integration. Every result names the commit it was
+/// obtained on, so a new commit makes all earlier results stale without clearing them.
+@derive(Eq, Hash, Show)
+pub struct Gate {
+    head: str,
+    tests: str,
+    review: str,
+    qa: str,
+    approval: str,
+    integrated: str,
+    needs: Needs,
+    /// The project's flow was declared; until then `needs` is only the default.
+    declared: bool,
+}
+
+/// The checks a project's flow asks for. A person's approval is not here: it is always needed.
+@derive(Eq, Hash, Show)
+pub struct Needs { tests: bool, review: bool, qa: bool }
+
+/// Reads "tests,review,qa". An unknown or empty name is not a flow.
+pub fn needs_of(text: str) -> Option<Needs> {
+    let n = Needs { tests: false, review: false, qa: false }
+    for name in text.split(",") {
+        if name == "tests" { n.tests = true }
+        else if name == "review" { n.review = true }
+        else if name == "qa" { n.qa = true }
+        else { return .None }
+    }
+    .Some(n)
+}
+
+@derive(Eq, Hash, Show)
+pub enum Fact {
+    /// What this project's flow needs. Only once, and before there is anything to judge.
+    Require { needs: Needs },
+    Commit { id: str },
+    Tests { id: str, passed: bool },
+    Review { id: str, passed: bool },
+    /// `passed` is false both for a failure and for "could not verify".
+    Qa { id: str, passed: bool },
+    Approval { id: str },
+    /// A person tried it and sent it back.
+    Return { id: str },
+    Integrate { id: str },
+}
+
+pub fn Gate.empty() -> Gate {
+    // What runs from before projects declared their flow were judged by: their QA includes the review.
+    let needs = Needs { tests: true, review: false, qa: true }
+    Gate { head: "", tests: "", review: "", qa: "", approval: "", integrated: "", needs, declared: false }
+}
+
+pub fn Gate.ready(g: Gate) -> bool {
+    g.head != "" && g.approval == g.head
+        && (!g.needs.tests || g.tests == g.head)
+        && (!g.needs.review || g.review == g.head)
+        && (!g.needs.qa || g.qa == g.head)
+}
+
+/// The gate after `f`, or `.None` when `f` is not legal now: a stale commit, an integration that
+/// is not ready, or anything after the change was integrated.
+pub fn Gate.apply(g: Gate, f: Fact) -> Option<Gate> {
+    if g.integrated != "" { return .None }
+    let next = g.clone()
+    match f {
+        .Require { needs } => {
+            if g.head != "" || g.declared { return .None }
+            next.needs = needs.clone()
+            next.declared = true
+        }
+        .Commit { id } => {
+            if id == "" || id == g.head { return .None }
+            next.head = id.clone()
+        }
+        .Tests { id, passed } => {
+            if g.head == "" || id != g.head { return .None }
+            next.tests = if passed { id.clone() } else { "" }
+        }
+        .Review { id, passed } => {
+            if g.head == "" || id != g.head { return .None }
+            next.review = if passed { id.clone() } else { "" }
+        }
+        .Qa { id, passed } => {
+            if g.head == "" || id != g.head { return .None }
+            next.qa = if passed { id.clone() } else { "" }
+        }
+        .Approval { id } => {
+            if g.head == "" || id != g.head { return .None }
+            next.approval = id.clone()
+        }
+        .Return { id } => {
+            if g.head == "" || id != g.head { return .None }
+            next.review = ""
+            next.qa = ""
+            next.approval = ""
+        }
+        .Integrate { id } => {
+            if id != g.head || !g.ready() { return .None }
+            next.integrated = id.clone()
+        }
+    }
+    .Some(next)
+}

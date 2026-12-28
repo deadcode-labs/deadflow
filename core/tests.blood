@@ -1,0 +1,113 @@
+namespace deadflow
+
+// The model keeps its own record of the latest result per commit, separate from the gate, so the
+// invariant does not trust the code it checks.
+@derive(Eq, Hash, Show)
+struct World { gate: Gate, needs: Needs, tests: [bool; 3], review: [bool; 3], qa: [bool; 3], approved: [bool; 3] }
+
+struct Rules { broken: bool }
+
+fn name_of(i: u64) -> str { "c$i" }
+
+fn index_of(id: str) -> u64 {
+    for i in 0..3 { if name_of(i) == id { return i } }
+    99
+}
+
+/// A plausible bug: integration looks at QA of any commit instead of the current one.
+fn broken_apply(g: Gate, f: Fact) -> Option<Gate> {
+    if f is .Integrate { id } {
+        if g.integrated == "" && id == g.head && g.tests == g.head && g.qa != "" && g.approval == g.head {
+            let next = g.clone()
+            next.integrated = g.head.clone()
+            return .Some(next)
+        }
+        return .None
+    }
+    g.apply(f)
+}
+
+impl verify.Model<World, Fact> for Rules {
+    fn init(_m: Rules, mut out: Vec<World>) {
+        out.push(World { gate: Gate.empty(), needs: Needs { tests: true, review: false, qa: true }, tests: [false, false, false], review: [false, false, false], qa: [false, false, false], approved: [false, false, false] })
+    }
+    fn actions(_m: Rules, _s: World, mut out: Vec<Fact>) {
+        for text in ["tests,review,qa", "tests", "review,qa"] {
+            if needs_of(text) is .Some(needs) { out.push(.Require { needs }) }
+        }
+        for i in 0..3 {
+            let id = name_of(i)
+            out.push(.Commit { id: id.clone() })
+            out.push(.Tests { id: id.clone(), passed: true })
+            out.push(.Tests { id: id.clone(), passed: false })
+            out.push(.Review { id: id.clone(), passed: true })
+            out.push(.Review { id: id.clone(), passed: false })
+            out.push(.Qa { id: id.clone(), passed: true })
+            out.push(.Qa { id: id.clone(), passed: false })
+            out.push(.Approval { id: id.clone() })
+            out.push(.Return { id: id.clone() })
+            out.push(.Integrate { id: id.clone() })
+        }
+    }
+    fn step(m: Rules, s: World, a: Fact) -> Option<World> {
+        let r = if m.broken { broken_apply(s.gate, a) } else { s.gate.apply(a) }
+        let .Some(gate) = r else { return .None }
+        let next = s.clone()
+        next.gate = gate
+        match a {
+            .Require { needs } => { next.needs = needs.clone() }
+            .Review { id, passed } => { next.review[index_of(id)] = passed }
+            .Tests { id, passed } => { next.tests[index_of(id)] = passed }
+            .Qa { id, passed } => { next.qa[index_of(id)] = passed }
+            .Approval { id } => { next.approved[index_of(id)] = true }
+            .Return { id } => { next.review[index_of(id)] = false; next.qa[index_of(id)] = false; next.approved[index_of(id)] = false }
+            _ => {}
+        }
+        .Some(next)
+    }
+    fn check(_m: Rules, s: World, mut broken: Vec<verify.FailureId>) {
+        if s.gate.integrated != "" {
+            let i = index_of(s.gate.integrated)
+            let missing = s.needs.tests && !s.tests[i] || s.needs.review && !s.review[i] || s.needs.qa && !s.qa[i]
+            if missing || !s.approved[i] {
+                broken.push(verify.FailureId.invariant("integrated", verify.FailureKind.Custom("without_evidence")))
+            }
+        }
+    }
+}
+
+test "nothing integrates without approval and every check its flow needs, on that same commit" {
+    let sp = verify.spec<Rules, World, Fact>(Rules { broken: false })
+    let space = sp.explore(.{ name: "gate" })
+    dbg(space.states_len())
+    assert space.states_len() > 100
+}
+
+test "the model catches an integration that trusts QA of an older commit" {
+    let sp = verify.spec<Rules, World, Fact>(Rules { broken: true })
+    let r = sp.try_explore(.{ name: "gate" })
+    assert r.verdict is .Violated { .. }
+}
+
+test "a torn last line is dropped and a bad middle line is refused" {
+    let e = Event { seq: 1, at_ms: 5, run: "r", attempt: 1, agent_n: 0, stage: "s", by: "b", kind: "k", commit: "", note: "a\nb" }
+    let line = std.json.encode(e)
+    let whole = "$line\n"
+    let torn = "$line\n{\"seq\":2,\"ru"
+    let r = recover(std.bytes.of_str(torn))?
+    assert r.events.len() == 1
+    assert r.good == whole.len()
+    let bad = "garbage\n$line\n"
+    let refused = try { let _ = recover(std.bytes.of_str(bad))?; false } catch { Corrupt { .. } => true }
+    assert refused
+}
+
+test "a flow is declared once, before the first commit, and only with known checks" {
+    let .Some(needs) = needs_of("tests,review") else { assert false; return }
+    let .Some(g) = Gate.empty().apply(.Require { needs: needs.clone() }) else { assert false; return }
+    assert g.apply(.Require { needs: needs.clone() }) is .None
+    let .Some(started) = Gate.empty().apply(.Commit { id: "c" }) else { assert false; return }
+    assert started.apply(.Require { needs }) is .None
+    assert needs_of("tests,approval") is .None
+    assert needs_of("") is .None
+}

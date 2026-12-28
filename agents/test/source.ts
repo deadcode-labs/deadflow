@@ -1,0 +1,24 @@
+// A small repository with its own flow, to start runs from.
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+export const flow = {
+  about: 'a test.', read: [], delivery: 'merge',
+  flows: { bug: ['tests', ['review', 'qa'], 'approval'], feature: ['review', 'tests', 'qa', 'approval'], task: ['tests', 'review', 'approval'] },
+  tests: { kind: 'swift', folder: 'mac' }, qa: { kind: 'mac-app', guide: 'qa.md', package: 'pack' }
+}
+/** With `null`, a project that says nothing about its flow. */
+export function source(root: string, declared: object | null = flow) {
+  const repo = join(root, 'source')
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  writeFileSync(join(repo, 'a.txt'), 'a\n')
+  if (declared) {
+    mkdirSync(join(repo, '.deadflow'))
+    writeFileSync(join(repo, '.deadflow/flow.json'), JSON.stringify(declared))
+    writeFileSync(join(repo, '.deadflow/qa.md'), 'Try it.\n')
+  }
+  git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'base')
+  return repo
+}

@@ -1,0 +1,12 @@
+# Installed or built here
+node_modules/
+core/build/
+.toolchain/
+
+# Local only: session notes, and the projects DeadFlow is tried on
+notes/
+work/
+.claude/settings.local.json
+
+.DS_Store
+.env*
