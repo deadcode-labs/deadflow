@@ -25,6 +25,7 @@ Each fact lives in one of them; link to it from the others. `notes/` and `work/`
 | `agents/accounts.ts` | Checks that Claude and Codex use the quota included in a personal subscription, before sending them the request. |
 | `agents/criteria.ts`, `agents/notices.ts`, `agents/weaker.ts` | Frozen criteria, notices and comparison of tests. `weakening.py` is an unchanged copy from ODD-H 0.22.0: change it there and copy it again. |
 | `agents/cli.ts`, `agents/mcp.ts`, `agents/state.ts`, `agents/run.ts` | Command and MCP server, shared state, creating runs and talking to the engine. |
+| `agents/notify.ts` | The default hook: a macOS notification when a run waits for the person. |
 | `viewer/board.ts`, `viewer/server.ts` | `deadflow view`: turning a log into versions and stages, and serving it on this computer. |
 | `viewer/page.html`, `viewer/page.css`, `viewer/page.js` | The page. It has no build step and no dependencies. |
 | `agents/deliver.ts` | Preparing and opening the pull request on GitHub after approval. |

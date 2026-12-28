@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { flow, git, source } from './source.ts'
+import { quiet, flow, git, source } from './source.ts'
 
 const commitFile = (repo: string, file: string, text: string) => { writeFileSync(join(repo, file), text); git(repo, 'add', '-A'); git(repo, 'commit', '-qm', file) }
 /** A project whose code is on GitHub and whose .deadflow is only here. */
@@ -25,7 +25,7 @@ case "$2" in
 esac
 `)
   chmodSync(join(bin, 'gh'), 0o755)
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, DEADFLOW_RUNS: runs, DEADFLOW_PARTS: join(import.meta.dirname, 'fake.ts'), FAKE: '',
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, DEADFLOW_RUNS: runs, DEADFLOW_PARTS: join(import.meta.dirname, 'fake.ts'), DEADFLOW_HOOK: quiet, FAKE: '',
     FAKE_CRITERIA: '["it stays","it is fast"]', FAKE_REVIEW: 'MET: AC-1: read', FAKE_QA: 'MET: AC-1: tried',
     GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_0: `url.${github}.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/nobody/test.git',
     GIT_CONFIG_KEY_1: 'user.name', GIT_CONFIG_VALUE_1: 'Person', GIT_CONFIG_KEY_2: 'user.email', GIT_CONFIG_VALUE_2: 'p@example.invalid' }

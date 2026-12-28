@@ -109,7 +109,7 @@ Before a real run, clear both variables: `unset DEADFLOW_PARTS DEADFLOW_RUNS`.
 
    The page only reads. It shows the command to approve or return, and you run it in your terminal.
 
-**Nothing notifies you when a change waits for your approval.** `deadflow` lists the runs that wait, and the page puts them first.
+**A macOS notification tells you when a change waits for your approval.** It comes from Script Editor, and macOS may keep it in Notification Center without showing it ([why](docs/design.md#known-limits)). `deadflow` also lists the runs that wait, and the page puts them first.
 
 A request took between 10 and 17 minutes to reach approval in the first real runs.
 

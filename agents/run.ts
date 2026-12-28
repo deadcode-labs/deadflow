@@ -1,7 +1,7 @@
 // Starts and answers runs:
 //   run.ts new REPO "REQUEST"   run.ts resume ID   run.ts approve ID COMMIT
 //   run.ts return ID COMMIT "REASON"   run.ts cancel ID
-// DEADFLOW_HOOK is the script a UI plugs in: it receives the log's path and, on stdin, the number of each new event.
+// DEADFLOW_HOOK is the script told about each event, notify.ts if it is not set: it receives the log's path and, on stdin, the number of each new event.
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -39,7 +39,7 @@ export function create(source: string, request: string) {
 export function start(id: string, detached = false) {
   const dir = join(root, id), output = detached ? openSync(join(dir, 'engine.log'), 'a') : 'inherit'
   const engine = spawn(join(here, '../core/build/deadflow'), [join(dir, 'events.jsonl'), id,
-    process.env.DEADFLOW_HOOK ?? join(here, '../core/test/hook.ts'), join(here, 'flow.ts'), dir],
+    process.env.DEADFLOW_HOOK ?? join(here, 'notify.ts'), join(here, 'flow.ts'), dir],
     { detached, stdio: ['ignore', output, output], env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}` } })
   if (detached) engine.unref()
   return engine

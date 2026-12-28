@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+/** The hook of the runs in the tests: the real one would show the person notifications. */
+export const quiet = join(import.meta.dirname, '../../core/test/hook.ts')
 export const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 export const flow = {
   about: 'a test.', read: [], delivery: 'merge',
