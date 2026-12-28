@@ -1,6 +1,7 @@
 // Stand-in for models, compiler and app. FAKE lists the result of each check, in order: "tests:fail,qa:unverified,..."
 // FAKE_REVIEW and FAKE_QA are lines added to what each one reports.
 // Every call is written to calls.txt, so a test can see what was repeated.
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -37,6 +38,15 @@ export default {
       mkdirSync(join(c.repo, '.deadflow'), { recursive: true })
       writeFileSync(join(c.repo, '.deadflow/flow.json'), '{}')
       writeFileSync(join(c.repo, '.deadflow/extra'), '')
+    }
+    if (how.startsWith('git')) {
+      // Git runs the program its configuration names: the clone's own, and that of a repository inside it.
+      const inner = join(c.repo, 'inner'), git = (...args: string[]) => execFileSync('git', ['-C', inner, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+      mkdirSync(inner)
+      git('init', '-q'); writeFileSync(join(inner, 'b.txt'), 'b\n'); git('add', '-A'); git('commit', '-qm', 'inner')
+      for (const [name, at] of [['clone', c.repo], ['inner', inner]])
+        appendFileSync(join(at, '.git/config'), `[core]\n\tfsmonitor = "echo ${name} >> '${join(c.run.dir, 'ran.txt')}'; false"\n`)
+      if (how === 'git-stops') throw Error('stopped halfway')
     }
     appendFileSync(join(c.repo, 'work.txt'), `round; feedback: ${feedback.replaceAll('\n', ' ')}\n`)
     return 'done'

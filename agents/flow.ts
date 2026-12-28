@@ -1,7 +1,7 @@
 // The development flow, run by the engine as its agent: flow.ts AFTER RUN_DIR
 // Every step is chosen by reading the log again, so resuming is the same as going on.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { answers, freeze, told, unchanged } from './criteria.ts'
@@ -63,7 +63,29 @@ async function emit(stage: string, by: string, kind: string, commit = '', note =
   }
 }
 const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false',
+  // Nothing may go on writing in .git while it is copied.
+  '-c', 'gc.auto=0', '-c', 'maintenance.auto=false',
   '-c', 'user.name=DeadFlow', '-c', 'user.email=deadflow@localhost.invalid', ...args], { cwd: repo, encoding: 'utf8' }).trim()
+const gitDir = join(repo, '.git'), kept = join(dir, 'git')
+/** Git runs programs named in its own files, and development can write in the clone. So its .git is copied outside before each round... */
+function keepGit() {
+  rmSync(kept + '.new', { recursive: true, force: true })
+  cpSync(gitDir, kept + '.new', { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE })
+  renameSync(kept + '.new', kept)
+}
+/** ...and put back before Git is used again, also after an interruption. Repositories inside the clone become plain folders. */
+function restoreGit() {
+  if (existsSync(kept)) { rmSync(gitDir, { recursive: true, force: true }); renameSync(kept, gitDir) }
+  const plain = (folder: string) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name)
+      if (path === gitDir) continue
+      if (entry.name.toLowerCase() === '.git') rmSync(path, { recursive: true, force: true })
+      else if (entry.isDirectory()) plain(path)
+    }
+  }
+  plain(repo)
+}
 const context = (stage: string, by: string, head?: string): Context =>
   ({ run, project, repo, out, signal: stop.signal, earlier: reported(events(), stage),
     weaker: events().find(e => e.kind === 'tests.weakened' && e.commit === head)?.note ?? '',
@@ -111,12 +133,15 @@ async function step(): Promise<boolean> {
       return false
     }
     await emit('development', names.development, 'stage.started', '', `attempt ${commits.length + 1}`)
+    restoreGit()
     // Drops what an interrupted round left half done.
     git('checkout', '-q', '-B', `deadflow/${run.id}`, head ?? run.base)
     git('reset', '-q', '--hard'); git('clean', '-fdq')
+    keepGit()
     const file = join(out, `feedback-${head}.md`), person = all.findLast(e => e.kind === 'decision.returned' && e.commit === head)
     const summary = await parts.develop(context('development', names.development), analysis,
       person ? `The person tried this version and sent it back:\n${person.note}` : head && existsSync(file) ? readFileSync(file, 'utf8') : '')
+    restoreGit()
     // How the project is tested and approved is not the developer's to change.
     if (run.flow) { rmSync(join(repo, '.deadflow'), { recursive: true, force: true }); git('checkout', '-q', run.base, '--', '.deadflow') }
     git('add', '-A')
