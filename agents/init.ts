@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context, Parts } from './flow.ts'
 import { checkout, load, type Project } from './project.ts'
+import { guarded } from './git.ts'
 import { removeWorktree, repositoryOf } from './run.ts'
 
 /** What Claude answers: `stop` says why no configuration can work, and is empty otherwise. */
@@ -42,8 +43,8 @@ function executable(folder: string) {
 }
 
 export async function init(source: string, signal: AbortSignal, say: (line: string) => void): Promise<Result> {
-  const git = (cwd: string, ...args: string[]) => execFileSync('/usr/bin/git', ['-C', cwd, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false',
-    '-c', 'user.name=DeadFlow', '-c', 'user.email=deadflow@localhost.invalid', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  const git = (cwd: string, ...args: string[]) => execFileSync('/usr/bin/git', ['-C', cwd, '-c', 'commit.gpgsign=false',
+    '-c', 'user.name=DeadFlow', '-c', 'user.email=deadflow@localhost.invalid', ...args], { env: guarded(cwd), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const maybe = (...args: string[]) => { try { return git(source, ...args) } catch { return '' } }
   const repo = maybe('rev-parse', '--show-toplevel'), head = maybe('rev-parse', '--verify', '-q', 'HEAD')
   if (!repo) throw Error(`${source} is not a Git repository`)

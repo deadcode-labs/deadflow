@@ -68,7 +68,7 @@ Claude edits files in the worktree and nowhere else. It cannot run commands. It 
 
 - It starts from the last version. Whatever an interrupted attempt left half done is dropped.
 - Its changes to `.deadflow/` are discarded before the commit: it cannot change how it is judged.
-- What it does to the worktree's `.git` is discarded too, and a repository created inside becomes a plain folder. Git runs programs named in those files.
+- What it does to the worktree's `.git` is discarded too, and a repository created inside becomes a plain folder. Git runs programs named in those files. For the same reason, the hooks and the filters in your repository's own configuration do not run there; those of your user account, such as Git LFS, do when the change is committed.
 - Ending without changing anything is an error.
 
 ### Tests

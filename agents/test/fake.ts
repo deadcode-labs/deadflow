@@ -41,6 +41,11 @@ export default {
     }
     if (how.startsWith('git')) {
       // Git runs the program its configuration names: that of the worktree, if its .git is replaced, and that of a repository inside it.
+      // The person's own configuration can name a script of the project, which development can write.
+      mkdirSync(join(c.repo, 'hooks'), { recursive: true })
+      for (const [file, does] of [['filter.sh', 'cat'], ['monitor.sh', 'false'], ['hooks/post-index-change', 'true'], ['hooks/pre-commit', 'true'], ['hooks/post-checkout', 'true']])
+        writeFileSync(join(c.repo, file), `#!/bin/sh\necho ${file} >> '${join(c.run.dir, 'ran.txt')}'\n${does}\n`, { mode: 0o755 })
+      writeFileSync(join(c.repo, '.gitattributes'), '* filter=own\n')
       const inner = join(c.repo, 'inner'), git = (...args: string[]) => execFileSync('git', ['-C', inner, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
       mkdirSync(inner)
       git('init', '-q'); writeFileSync(join(inner, 'b.txt'), 'b\n'); git('add', '-A'); git('commit', '-qm', 'inner')
