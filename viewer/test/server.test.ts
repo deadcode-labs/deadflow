@@ -63,6 +63,13 @@ test('the configuration of the clone, where agents write, runs nothing', async (
   assert.ok(!existsSync(ran), 'nor that of a repository inside it'); assert.match(diff, /\+Subproject commit/)
 })
 
+test('shows the version itself, not what the clone says to show in its place', async () => {
+  const before = (await ask(`/api/runs/r1/diff/${commit}`)).body
+  git(repo, 'replace', commit, first)
+  assert.equal((await ask(`/api/runs/r1/diff/${commit}`)).body, before)
+  git(repo, 'replace', '-d', commit)
+})
+
 test('a file missing from the clone is not fetched, since its remote can be a command', async () => {
   const ran = join(root, 'fetched'), script = join(root, 'fetch.sh'), blob = git(repo, 'rev-parse', `${commit}:a.txt`)
   writeFileSync(script, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 })

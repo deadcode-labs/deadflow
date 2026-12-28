@@ -46,12 +46,13 @@ function detail(id: string) {
 }
 
 /** Agents write in the run's clone, so its Git configuration must not be able to run anything from here:
- * neither a program it names, nor a repository inside it, nor the remote a missing file would be fetched from. */
+ * neither a program it names, nor a repository inside it, nor the remote a missing file would be fetched from.
+ * Nor may it show another commit in place of the one the person approves. */
 async function diff(id: string, commit: string) {
   if (!events(id).some(e => e.kind === 'commit' && e.commit === commit)) throw new Missing('that run has no such version')
   const { stdout } = await promisify(execFile)('/usr/bin/git', ['-C', join(root, id, 'repo'), '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
     'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--submodule=short', '--ignore-submodules=dirty', saved(id).base, commit, '--'], { maxBuffer: 20_000_000, env: { PATH: '/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
-      GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0' } })
+      GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0' } })
   return stdout
 }
 
