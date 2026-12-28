@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import type { ToolCall, Server } from './codex.ts'
-import { compose, door, withDoor, withServices, type Result, type Services } from './compose.ts'
+import { compose, confined, dockerAnswers, door, withDoor, withServices, type Result, type Services } from './compose.ts'
 import { executor } from './exec.ts'
 import type { Context } from './flow.ts'
 import { withKymo } from './kymo.ts'
@@ -14,7 +14,7 @@ import { acted, builtin, names, reached, serve, trustworthy, visited } from './t
 
 type Outcome = { passed: boolean, report: string }
 /** What a tester gets to work with: the only servers it has, how to use them, and what its calls must show for a pass to count. */
-export type Bench = { cwd: string, servers: Server[], instructions: string, doubt: (calls: ToolCall[]) => string | undefined }
+export type Bench = { cwd: string, servers: Server[], instructions: string, /** Where a website answers. */ url?: string, doubt: (calls: ToolCall[]) => string | undefined }
 
 /** Output of builds and tests without the lines that only say it advanced, nor repeated ones. */
 const useful = (output: string) => [...new Set(output.split('\n').filter(l =>
@@ -77,8 +77,9 @@ export async function runTests(c: Context, commit: string): Promise<Outcome> {
   return { passed: false, report: [...(suite.passed ? [] : [suite.report]), `Packaging: ${app.rejected}\n${useful(app.output ?? '')}`].join('\n\n') }
 }
 
-/** Prepares what has to be tested, lets `use` work with it and removes it. Text means it could not even start, because of the code. */
-export async function withBench<T>(c: Context, commit: string, use: (bench: Bench) => Promise<T>): Promise<T | string> {
+/** Prepares what has to be tested, lets `use` work with it and removes it. Text means it could not even start, because of the code.
+ * Without a tester, its private browser is not opened. */
+export async function withBench<T>(c: Context, commit: string, use: (bench: Bench) => Promise<T>, tester = true): Promise<T | string> {
   const { qa } = c.project
   if (qa.kind === 'api') {
     const s = services(c, commit, qa.file, 'qa')
@@ -116,7 +117,7 @@ export async function withBench<T>(c: Context, commit: string, use: (bench: Benc
       const r = await compose(s, ['up', '-d', '--wait', '--wait-timeout', '180', qa.app, door], { signal: c.signal })
       c.signal.throwIfAborted()
       if (r.code) return blame('The website does not start', r, (await compose(s, ['logs', '--no-color', '--no-log-prefix', '--tail', '80', qa.app])).out)
-      if (!tools.includes(builtin.web)) return use(bench({ url }, s.flow))
+      if (!tester || !tools.includes(builtin.web)) return use({ ...bench({ url }, s.flow), url })
       return withKymo(executor(c.signal), run, browser => use(bench({ url, browser }, s.flow, calls => visited(calls, url))))
     })
   }
@@ -137,4 +138,35 @@ export async function withBench<T>(c: Context, commit: string, use: (bench: Benc
     closeApps()
     process.off('exit', closeApps)
   }
+}
+
+/** For `deadflow init`: whether the configuration of this commit works, with no model using the result.
+ * Compose files that a model wrote and nobody `reviewed` are checked before Docker gets them.
+ * An error means that it cannot be known here and now. */
+export async function tryOut(c: Context, commit: string, reviewed: boolean): Promise<Outcome> {
+  const { tests, qa } = c.project
+  const files = [...new Set([tests, qa].flatMap(p => 'file' in p ? [p.file] : []))]
+  if (files.length && !(await dockerAnswers(c.signal))) throw Error('Docker is not running, and this project needs it. Open it and try again')
+  if (!reviewed) for (const file of files) {
+    const wrong = await confined(services(c, commit, file, 'qa'), c.signal)
+    if (wrong) return { passed: false, report: `${file}: ${wrong}` }
+  }
+  const suite = runTests(c, commit)
+  const starts = async (): Promise<Outcome> => {
+    // The app of a Mac is already packaged with the tests.
+    if (!['api', 'web', 'ios-app'].includes(qa.kind)) return { passed: true, report: '' }
+    // Both package it in the same folder.
+    if (qa.kind === 'ios-app' && !(await suite).passed) return { passed: true, report: '' }
+    const broken = await withBench(c, commit, async ({ url }) => {
+      if (!url) return
+      const answer = await fetch(url, { redirect: 'manual', signal: AbortSignal.any([c.signal, AbortSignal.timeout(30_000)]) }).catch((e: Error) => e)
+      return answer instanceof Error ? `The website does not answer on the port of "qa": ${answer.message}` : answer.status >= 500 ? `The website answers ${answer.status}` : undefined
+    }, false)
+    return { passed: !broken, report: broken ?? (qa.kind === 'ios-app' ? 'the app installs in a simulator' : 'the service starts and is healthy') }
+  }
+  const settled = await Promise.allSettled([suite, starts()])
+  c.signal.throwIfAborted()
+  const all = settled.map(r => r.status === 'fulfilled' ? r.value : { passed: false, report: (r.reason as Error).message })
+  const passed = all.every(r => r.passed)
+  return { passed, report: all.filter(r => r.passed === passed && r.report).map(r => r.report).join(passed ? '; ' : '\n\n') }
 }

@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { answers, freeze, told, unchanged } from './criteria.ts'
 import { pullRequest } from './deliver.ts'
 import { notices, reported, type Event } from './notices.ts'
+import type { Setup } from './init.ts'
 import { legacy, type Check, type Project, type Type } from './project.ts'
 import { weaker } from './weaker.ts'
 
@@ -34,6 +35,11 @@ export type Parts = {
   verify(c: Context, commit: string): Promise<{ passed: boolean, report: string }>
   review(c: Context, a: Analysis, commit: string): Promise<Verdict>
   qa(c: Context, a: Analysis, commit: string): Promise<Verdict>
+  /** For `deadflow init`: writes .deadflow in the folder, or corrects it when there is a problem. */
+  configure(folder: string, fixed: Pick<Project, 'flows' | 'delivery'>, problem: string, signal: AbortSignal): Promise<Setup>
+  /** For `deadflow init`: runs the tests and prepares what QA uses, with no model. An error means this Mac cannot tell now.
+   * `reviewed`: a person already looked at the configuration. */
+  tryOut(c: Context, commit: string, reviewed: boolean): Promise<{ passed: boolean, report: string }>
 }
 // Versions a reviewer or a tester rejected, and attempts in all: a typo that does not compile is cheap.
 const MAX_ROUNDS = 3, MAX_COMMITS = 6

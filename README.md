@@ -87,7 +87,14 @@ Before a real run, clear both variables: `unset DEADFLOW_PARTS DEADFLOW_RUNS`.
 
 ## Use it on a project
 
-1. Add a `.deadflow/` folder to the project that says how it is tested, how it is used and how it is delivered, and commit it. [Configuration](docs/configuration.md) explains each key.
+1. Prepare the project, once:
+
+   ```sh
+   cd ~/code/my-app
+   deadflow init
+   ```
+
+   Claude reads the project and writes a `.deadflow/` folder that says how it is tested, used and delivered. DeadFlow tries it, has it corrected if something fails, and tells you what is missing. Look at the files and commit them. [Configuration](docs/configuration.md) explains each one.
 2. Ask for a change:
 
    ```sh
@@ -117,6 +124,7 @@ A request took between 10 and 17 minutes to reach approval in the first real run
 | Command | What it does |
 | --- | --- |
 | `deadflow` | Lists the runs, the newest first |
+| `deadflow init [REPO]` | Writes the project's `.deadflow/` folder and tries it. If there is one, only tries it |
 | `deadflow new [REPO] "REQUEST"` | Starts a run. `REPO` is the current folder if left out |
 | `deadflow watch [ID]` | Follows a run until it needs you or ends. Ctrl-C stops watching, not the run |
 | `deadflow status ID [--full]` | What tests, review and QA said, and what comes next |

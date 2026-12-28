@@ -1,11 +1,13 @@
 // The real participants: Claude analyzes and develops, Codex reviews and tests, so no model approves its own work.
 // What they know about a project is only what its .deadflow says.
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { claude } from './claude.ts'
 import { codex } from './codex.ts'
 import { list as numbered, named } from './criteria.ts'
 import type { Analysis, Context, Parts, Verdict } from './flow.ts'
-import { runTests, withBench } from './kinds.ts'
+import type { Setup } from './init.ts'
+import { runTests, tryOut, withBench } from './kinds.ts'
 
 const object = (properties: Record<string, object>) =>
   ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
@@ -33,6 +35,11 @@ const verdictSchema = object({
 const changeSchema = object({
   message: { type: 'string', description: 'Body of the commit message in English: two or three plain sentences on what changed and why, true on their own' },
   doubts: { ...strings, description: 'What the reviewer or the tester should look at with care' }
+})
+const setupSchema = object({
+  summary: { type: 'string', description: 'For the person, in one or two plain sentences: what kind of project it is, and how it will be tested and used' },
+  missing: { ...strings, description: 'What only the person can decide or provide, or what QA will not be able to see. Short, plain sentences; empty if nothing' },
+  stop: { type: 'string', description: 'Empty, unless no configuration can work: DeadFlow has no way to use this kind of result, or the project itself is broken. Then, why, in plain words' }
 })
 type Finding = { defect: string, reach: 'everyday' | 'unusual', harm: 'serious' | 'minor' }
 type Answered = { id: string, result: 'met' | 'not_met' | 'not_seen', evidence: string }
@@ -145,5 +152,26 @@ Say so in "nearby", starting with "Not verified:", what you tried and what happe
       return doubt ? { verdict: 'unverified' as const, report: `${doubt}. It had answered ${r.answer.verdict}.\n${report(r.answer, [])}` } : judge(r.answer, a.criteria, true)
     })
     return typeof result === 'string' ? { verdict: 'failed', report: 'FINDING: ' + result } : result
-  }
+  },
+
+  async configure(folder, fixed, problem, signal) {
+    const r = await claude({ cwd: folder, write: true, maxTurns: 80, minutes: 15, signal, schema: setupSchema, prompt:
+      `DeadFlow takes requests for changes on a project through development, tests, review and QA. It needs a .deadflow/ folder that says how this project is tested and used.
+Write it. This is its documentation:\n<documentation>\n${readFileSync(join(import.meta.dirname, '../docs/configuration.md'), 'utf8')}\n</documentation>\n
+Read first how the project is built and tested: its README, instructions for contributors, CI, scripts and package files. Then write .deadflow/flow.json, the guide for the tester and what they need.
+- Write only inside .deadflow/; anything else you change is thrown away. Your own scripts and Dockerfiles go there too, with paths from the root of the repository, such as ".deadflow/check".
+- "flows" is exactly ${JSON.stringify(fixed.flows)} and "delivery" exactly ${JSON.stringify(fixed.delivery)}.
+- Do not declare a program in "qa.tool". If the result is not an app for macOS or iOS, a website or a service, write nothing and explain it in "stop".
+- Reuse the project's own commands and versions. Run all the tests that can run there, and never skip one to make it pass: if some need what is not available, leave them out and say so in "missing".
+- Scripts start with #!, and are made executable for you. They run with only the tools of macOS, Xcode, Homebrew and Node.
+- Only committed files are there: no node_modules, no .env, no secrets. Do not look for credentials. Invent harmless values for the variables the project requires.
+- In Compose files, services use only images, builds, environment, health checks, networks, profiles and named volumes. No ports, no folders of the Mac, no privileges. Install dependencies while building the image, because the network is closed afterwards.
+  Prepare the data the app needs to be used, such as migrations and a user to sign in with, and tell the tester in the guide.
+- Write in English, briefly.
+It will be tried right after you finish: the tests run and what QA uses is packaged or started. You will get the errors.
+${problem && `\nThis was tried with the files that are there now and did not work. Fix the cause:\n<report>\n${problem}\n</report>
+If the cause is in the project and not in .deadflow/, for example a test of its own that fails, do not hide it: explain it in "stop".\n`}` })
+    return r.data as Setup
+  },
+  tryOut
 } satisfies Parts

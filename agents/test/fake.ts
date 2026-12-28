@@ -52,5 +52,24 @@ export default {
     return 'done'
   },
   async verify(c) { const v = await call(c, 'tests'); return { passed: v === 'passed', report: `tests say ${v}` } },
-  review: check('review'), qa: check('qa')
+  review: check('review'), qa: check('qa'),
+  // FAKE_SETUP lists what happens in each try of `deadflow init`.
+  async configure(folder, fixed, problem) {
+    const seen = join(process.env.DEADFLOW_RUNS!, 'setup.txt')
+    appendFileSync(seen, `<${problem}>\n`)
+    const how = (process.env.FAKE_SETUP ?? '').split(',')[readFileSync(seen, 'utf8').split('\n').length - 2]
+    if (how === 'unfit') return { summary: '', missing: [], stop: 'it is a poem' }
+    mkdirSync(join(folder, '.deadflow'), { recursive: true })
+    writeFileSync(join(folder, '.deadflow/qa.md'), 'Try it.\n')
+    writeFileSync(join(folder, '.deadflow/check'), '#!/bin/sh\n')
+    writeFileSync(join(folder, 'a.txt'), 'changed\n')
+    writeFileSync(join(folder, '.deadflow/flow.json'), JSON.stringify({ about: 'a test.', read: [], ...fixed, ...(how === 'merges' ? { delivery: 'merge' } : {}),
+      tests: { kind: 'script', run: '.deadflow/check' }, qa: { kind: 'mac-app', guide: 'qa.md', package: 'pack' } }))
+    return { summary: 'A test app', missing: ['a signature'], stop: how === 'broken' ? 'its own tests fail' : '' }
+  },
+  async tryOut(c) {
+    const how = await call(c, 'try')
+    if (how === 'stuck') throw Error('Docker is not running')
+    return { passed: how === 'passed', report: how === 'passed' ? '3 tests passed' : 'error: no such module' }
+  }
 } satisfies Parts
