@@ -73,7 +73,7 @@ Claude edits files in the clone, on a branch of the run. It cannot run commands.
 
 ### Tests
 
-Run by DeadFlow, with no model, as the project says: a Swift package that is also packaged as an app, or a Docker Compose service.
+Run by DeadFlow, with no model, as the project says: a Swift package, a Docker Compose service or a script. When QA needs something packaged, such as an app, it is packaged at the same time.
 
 Before the first check, the existing tests are compared with those the run started from. If some seem to check less, the reviewer has to say whether it is justified, and the person is told. That comparison alone rejects nothing.
 
@@ -85,7 +85,7 @@ Codex reads the change and can run read-only commands. It answers for each crite
 
 ### QA
 
-Codex uses the result without seeing the code: the app through Fingertip, or the API from scripts in the project's own services. It first repeats what failed in earlier versions, then the scenario of the request, and then each criterion.
+Codex uses the result without seeing the code: an app through Fingertip, a website through Kymo, an API from scripts in the project's own services, or whatever the project declares. It first repeats what failed in earlier versions, then the scenario of the request, and then each criterion.
 
 ### How a verdict is reached
 

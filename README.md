@@ -27,7 +27,8 @@ For real runs, also:
 
 - **Claude**: a local Claude Code session with a personal subscription, and extra usage turned off
 - **Codex**: a local session with ChatGPT Plus or Pro, and no extra credits
-- **For macOS apps**: Xcode in `/Applications`, and [Fingertip](https://github.com/deadcode-labs/fingertip) open
+- **For macOS and iOS apps**: Xcode in `/Applications`, and [Fingertip](https://github.com/deadcode-labs/fingertip) open
+- **For websites**: Docker with Compose, and Kymo in `/Applications`
 - **For APIs**: Docker with Compose
 - **To deliver pull requests**: the [GitHub CLI](https://cli.github.com), signed in
 
@@ -149,7 +150,7 @@ There is no tool to approve: the agent can only give you the command.
 
 - **Approval is not a security barrier against an agent on your Mac.** One with access to your terminal could imitate you. It prevents carelessness, not an attack.
 - **Codex can read your whole disk while it reviews**, although it cannot write.
-- **It handles two kinds of project**: macOS apps in Swift, and APIs with Docker Compose. There is no QA for websites or games yet.
+- **It brings QA for macOS apps, iOS apps, websites and APIs.** Websites and iOS apps have been tried only on small samples. For anything else, a project can [declare its own tool](docs/configuration.md#another-tool-for-qa).
 - **A process that leaves its group survives cancelling.** If the engine dies suddenly, an agent that ignores the closing of its input can be left running.
 - **Large features follow the same path as small ones**, and there is no release step.
 
