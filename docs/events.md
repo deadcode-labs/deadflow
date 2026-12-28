@@ -287,7 +287,7 @@ A run can wait for a person with its engine stopped, and it loses nothing.
 
 ## Following a run
 
-There are two ways, and both read the log.
+There are two ways, and both read the log. `viewer/board.ts` is a working example: it turns a log into versions and stages.
 
 **From outside.** Read `events.jsonl` whenever it grows. Keep the last `seq` you showed and go on from there. It needs nothing from DeadFlow, works on finished runs, and is the simplest choice for a separate app.
 

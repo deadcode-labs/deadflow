@@ -1,6 +1,6 @@
 # DeadFlow
 
-DeadFlow takes a request in plain words and coordinates analysis, development, checks, human approval and delivery on an existing repository. It is an engine, a command, an MCP server and hooks. The 3D viewer, the flow for large features and releases are left for later.
+DeadFlow takes a request in plain words and coordinates analysis, development, checks, human approval and delivery on an existing repository. It is an engine, a command, a web page that only reads, an MCP server and hooks. The 3D viewer, the flow for large features and releases are left for later.
 
 ## What to read
 
@@ -25,6 +25,8 @@ Each fact lives in one of them; link to it from the others. `notes/` and `work/`
 | `agents/accounts.ts` | Checks that Claude and Codex use the quota included in a personal subscription, before sending them the request. |
 | `agents/criteria.ts`, `agents/notices.ts`, `agents/weaker.ts` | Frozen criteria, notices and comparison of tests. `weakening.py` is an unchanged copy from ODD-H 0.22.0: change it there and copy it again. |
 | `agents/cli.ts`, `agents/mcp.ts`, `agents/state.ts`, `agents/run.ts` | Command and MCP server, shared state, creating runs and talking to the engine. |
+| `viewer/board.ts`, `viewer/server.ts` | `deadflow view`: turning a log into versions and stages, and serving it on this computer. |
+| `viewer/page.html`, `viewer/page.css`, `viewer/page.js` | The page. It has no build step and no dependencies. |
 | `agents/deliver.ts` | Preparing and opening the pull request on GitHub after approval. |
 
 ## Contracts to preserve
@@ -33,6 +35,7 @@ Each fact lives in one of them; link to it from the others. `notes/` and `work/`
 - Each run takes its configuration from the starting commit, keeps it in `run.json` and develops in a clone with no remote. Development's changes to `.deadflow/` are discarded before the commit. The type of request picks the checks, nested groups run in parallel, and `approval` always closes the flow.
 - Keep the independent control in Blood. Integration needs every required check and human approval for the current commit. Real approval belongs to the person, in their terminal. To test it, use temporary runs with simulated agents.
 - The flow resumes from the log and the reports already saved. Keep compatibility with runs from before `flow.required` and `criteria.frozen`. A technical failure, or an `unverified` verdict without a failed check, leaves the run resumable. A failed check sends the version back to development.
+- The viewer only reads: it answers nothing but GET, only to this computer, and leaves approving to the terminal. The page adds text as text, never as HTML, because models wrote most of it.
 - `integrated` records the intention to deliver. The confirmation is `merged` or `pull_request.opened`. `merge` moves `main` in the run's clone. Delivery by pull request opens one into the starting branch with the approved files, and keeps the `.deadflow/` that GitHub has. Resuming must reuse a pull request that is already open.
 
 ## Verifying a change
@@ -46,6 +49,7 @@ From the root:
 (cd core && mkdir -p build && blood build deadflow.main -o build/deadflow)
 node --test --test-timeout=60000 core/test/engine.test.ts
 node --test --test-timeout=60000 agents/test/*.test.ts
+node --test --test-timeout=60000 viewer/test/*.test.ts
 agents/node_modules/.bin/tsc -p agents/tsconfig.json
 ```
 
