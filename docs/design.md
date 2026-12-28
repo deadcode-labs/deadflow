@@ -20,6 +20,8 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 
 **Reviewing and using are different checks.** The reviewer reads the code. The tester uses the result without seeing it, and finds things that reading does not show.
 
+**QA goes after the review.** It is the slowest check: in real runs of a chat service, 3 to 7 minutes against less than 2 for the review. Running both at once made every rejected version pay for both. The price is that a version that passes takes as long as the review more, and that what only QA would see comes out one version later. A project can still [run them together](configuration.md#flowjson).
+
 **Agents describe, the code decides.** A reviewer that can only say "passes" or "fails" never ends, because there is always one more rare case. Agents say how common and how harmful each defect is, and a [fixed rule](flow.md#how-a-verdict-is-reached) works out the result. What is both unusual and minor does not stop the work: the person reads it before approving. That classification varies between runs, so those notices matter.
 
 **The criteria are frozen.** They are numbered when analysis ends, and review and QA answer for each one. If nobody saw one met, the person is told.

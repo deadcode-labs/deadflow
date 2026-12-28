@@ -18,8 +18,8 @@ The folder is read once, from the commit the run starts from, and kept with the 
   "about": "Tasks, a macOS app in Swift. Its sources are in mac/.",
   "read": ["AGENTS.md"],
   "flows": {
-    "bug": ["tests", ["review", "qa"], "approval"],
-    "feature": ["tests", ["review", "qa"], "approval"],
+    "bug": ["tests", "review", "qa", "approval"],
+    "feature": ["tests", "review", "qa", "approval"],
     "task": ["tests", "review", "approval"]
   },
   "tests": { "kind": "swift", "folder": "mac" },
@@ -41,7 +41,8 @@ Every key is required, and unknown ones are an error.
 
 In `flows`, analysis decides whether the request is a `bug`, a `feature` or a `task`, and that picks the list. The checks are `tests`, `review` and `qa`:
 
-- They run in order. Those in a nested list run at the same time.
+- They run in order, and each one starts only if the one before it passed. Put QA after the review: it is the slowest check, and this way it is not spent on a version the review rejects.
+- Those in a nested list, as in `["tests", ["review", "qa"], "approval"]`, run at the same time and all of them end, even if one fails. A version that passes is ready sooner and one that fails gets every report at once, but QA is paid for in every version.
 - Each list needs at least one check, none twice, and `approval` at the end.
 
 ## Tests and QA of a macOS app
