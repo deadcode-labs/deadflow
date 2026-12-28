@@ -43,7 +43,8 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 - The notification that a run waits is sent once, and nothing checks that it was seen. macOS files it without showing it during a Focus, or while the screen is mirrored or shared unless its settings allow it. It appears under Script Editor's name, because `osascript` sends it.
 - Asking for a yes in a terminal does not stop an agent that imitates one.
 - Claude cannot compile while it develops, so a compilation error costs a version.
-- Answers for each criterion and the comparison of tests have been tested only with simulated agents.
+- The comparison of tests has been tried in real runs only where no test got weaker. Its notices have been tested only with simulated agents.
+- A service that starts and answers, but with a part of it not working, is blamed on the version. In one real run QA rejected a version for not delivering messages, and had seen them delivered by the previous one, with the same source code.
 
 ## Not done yet
 
