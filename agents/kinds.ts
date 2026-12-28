@@ -2,12 +2,15 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import type { ToolCall, Server } from './codex.ts'
-import { compose, withServices, type Result, type Services } from './compose.ts'
+import { compose, door, withDoor, withServices, type Result, type Services } from './compose.ts'
 import { executor } from './exec.ts'
 import type { Context } from './flow.ts'
-import { bundleId, packageApp } from './package.ts'
-import { checkout } from './project.ts'
-import { checkSuite } from './swift.ts'
+import { withKymo } from './kymo.ts'
+import { bundleId, packageApp, packageFolder, packageForSimulator } from './package.ts'
+import { checkout, type Project } from './project.ts'
+import { withSimulator } from './simulator.ts'
+import { checkScript, checkSuite } from './swift.ts'
+import { acted, builtin, reached, serve, trustworthy, visited, type Tool } from './tools.ts'
 
 type Outcome = { passed: boolean, report: string }
 /** What a tester gets to work with: the only tools it has, how to use them, and what its calls must show for a pass to count. */
@@ -19,8 +22,14 @@ const useful = (output: string) => [...new Set(output.split('\n').filter(l =>
 const tail = (text: string, length: number) => text.length > length ? `[… ${text.length - length} characters left out …]\n${text.slice(-length)}` : text
 
 const appHome = (c: Context, commit: string) => join(c.run.dir, 'apps', commit.slice(0, 8))
-const pack = (c: Context, script: string, commit: string) => packageApp(executor(AbortSignal.any([c.signal, AbortSignal.timeout(600_000)])),
-  checkout(c.repo, commit, join(c.run.dir, 'package')), script, appHome(c, commit), c.run.id, commit)
+type Packable = Extract<Project['qa'], { package: string }>
+type Pack = { app?: string, bundle?: string, folder?: string, rejected?: string, output?: string }
+async function pack(c: Context, qa: Packable, commit: string): Promise<Pack> {
+  const exec = executor(AbortSignal.any([c.signal, AbortSignal.timeout(600_000)])), tree = checkout(c.repo, commit, join(c.run.dir, 'package')), target = appHome(c, commit)
+  if (qa.kind === 'ios-app') return packageForSimulator(exec, tree, qa.package, target)
+  if (qa.kind === 'build') return packageFolder(exec, tree, qa.package, target)
+  return { ...await packageApp(exec, tree, qa.package, target, c.run.id, commit), bundle: bundleId(c.run.id, commit) }
+}
 
 /** The recipe comes from the commit where the run started; only the code under test comes from the new one. */
 const services = (c: Context, commit: string, file: string, use: 'tests' | 'qa'): Services => ({
@@ -39,8 +48,8 @@ async function build(s: Services, service: string, signal: AbortSignal) {
   return r.code ? blame('It does not build', r, r.err) : undefined
 }
 
-export async function runTests(c: Context, commit: string): Promise<Outcome> {
-  const { tests, qa } = c.project
+async function runSuite(c: Context, commit: string): Promise<Outcome> {
+  const { tests } = c.project
   if (tests.kind === 'compose') {
     const s = services(c, commit, tests.file, 'tests')
     return withServices(s, c.signal, async () => {
@@ -53,12 +62,18 @@ export async function runTests(c: Context, commit: string): Promise<Outcome> {
     })
   }
   const signal = AbortSignal.any([c.signal, AbortSignal.timeout(600_000)])
-  const [suite, app] = await Promise.all([
-    checkSuite(executor(signal), checkout(c.repo, commit, join(c.run.dir, 'tests')), tests.folder),
-    qa.kind === 'mac-app' ? pack(c, qa.package, commit) : { rejected: undefined, output: undefined }])
+  const tree = checkout(c.repo, commit, join(c.run.dir, 'tests'))
+  const suite = await (tests.kind === 'swift' ? checkSuite(executor(signal), tree, tests.folder) : checkScript(executor(signal), tree, tests.run))
   if (!suite.passed && suite.cause !== 'code' && !/error:/.test(suite.output)) throw Error(`the tests could not run: ${suite.reason ?? suite.output.slice(-500)}`)
-  const failures = [...(suite.passed ? [] : ['Tests:\n' + useful(suite.output)]), ...(app.rejected ? [`Packaging: ${app.rejected}\n${useful(app.output ?? '')}`] : [])]
-  return { passed: !failures.length, report: failures.join('\n\n') || `${suite.count} tests passed${qa.kind === 'mac-app' ? '; app packaged' : ''}` }
+  return suite.passed ? { passed: true, report: tests.kind === 'swift' ? `${suite.count} tests passed` : 'tests passed' } : { passed: false, report: 'Tests:\n' + useful(suite.output) }
+}
+/** What QA will use is packaged with the tests, so a version that cannot be packaged does not reach the review. */
+export async function runTests(c: Context, commit: string): Promise<Outcome> {
+  const { qa } = c.project
+  if (!('package' in qa)) return runSuite(c, commit)
+  const [suite, app] = await Promise.all([runSuite(c, commit), pack(c, qa, commit)])
+  if (!app.rejected) return suite.passed ? { ...suite, report: `${suite.report}; ${qa.kind === 'build' ? 'result' : 'app'} packaged` } : suite
+  return { passed: false, report: [...(suite.passed ? [] : [suite.report]), `Packaging: ${app.rejected}\n${useful(app.output ?? '')}`].join('\n\n') }
 }
 
 /** Prepares what has to be tested, lets `use` work with it and removes it. Text means it could not even start, because of the code. */
@@ -81,39 +96,37 @@ export async function withBench<T>(c: Context, commit: string, use: (bench: Benc
           'It is a disposable copy with its own data. Print the answers and frames you base your verdict on, with the time each one took when that matters, and cite them as evidence.' })
     })
   }
-  // Already packaged with the tests; this only confirms that the app is intact.
-  const { app, rejected } = await pack(c, qa.package, commit)
-  if (!app) throw Error('no app to test: ' + rejected)
-  const bundle = bundleId(c.run.id, commit)
+  const run = c.run.id, tool = typeof qa.tool === 'object' ? qa.tool : undefined
+  /** The checks that know what the tool's calls mean are only for the tools DeadFlow brings. */
+  const bench = (chosen: Tool, values: Record<string, string>, cwd: string, known: Bench['doubt']): Bench =>
+    ({ cwd, ...serve(chosen, { ...values, run }), doubt: calls => (tool ? undefined : known(calls)) ?? acted(calls, chosen) })
+  if (qa.kind === 'web') {
+    const s = await withDoor(services(c, commit, qa.file, 'qa'), qa.app, qa.port, c.signal), url = s.url!
+    return withServices(s, c.signal, async () => {
+      const broken = await build(s, qa.app, c.signal)
+      if (broken) return broken
+      const r = await compose(s, ['up', '-d', '--wait', '--wait-timeout', '180', qa.app, door], { signal: c.signal })
+      c.signal.throwIfAborted()
+      if (r.code) return blame('The website does not start', r, (await compose(s, ['logs', '--no-color', '--no-log-prefix', '--tail', '80', qa.app])).out)
+      if (tool) return use(bench(tool, { url }, s.flow, () => undefined))
+      return withKymo(executor(c.signal), run, browser => use(bench(builtin.web, { url, browser }, s.flow, calls => visited(calls, url))))
+    })
+  }
+  // Already packaged with the tests; this only confirms that it is intact.
+  const { app = '', bundle = '', folder = '', rejected } = await pack(c, qa, commit)
+  if (rejected) throw Error('nothing to test: ' + rejected)
+  const home = appHome(c, commit)
+  if (qa.kind === 'ios-app') return withSimulator(executor(c.signal), run, qa.device, app, udid =>
+    use(bench(tool ?? builtin['ios-app'], { app, bundle_id: bundle, udid }, home, calls => trustworthy(calls, bundle, udid))))
   // The app is not our child, so nothing closes it when we are cancelled. Matches only programs in this run's own folder.
   const closeApps = () => { spawnSync('/usr/bin/pkill', ['-f', join(c.run.dir, 'apps') + '/']) }
   closeApps()
   process.once('exit', closeApps)
   try {
-    return await use({ cwd: appHome(c, commit), doubt: calls => trustworthy(calls, bundle),
-      server: { name: 'fingertip', command: '/Applications/Fingertip.app/Contents/Resources/fingertip-mcp', args: [],
-        tools: ['connect', 'end_test', 'read_screen', 'screenshot', 'tap', 'type_text', 'erase_text', 'press_button', 'submit',
-          'select', 'set_value', 'toggle', 'scroll', 'wait_for', 'relaunch_app', 'list_windows'] },
-      instructions: `Use only the fingertip tools and only this app: connect with bundle_id "${bundle}", app_path "${app}" and test "deadflow-${c.run.id}".
-Every action returns what changed on screen; act by alias, do not read the screen again after each one. If an alias is refused, use the new one from the reply.
-Try lists longer than the window where the request touches one. Close with end_test.` })
+    return await use(qa.kind === 'build' ? bench(qa.tool, { folder }, home, () => undefined)
+      : bench(tool ?? builtin['mac-app'], { app, bundle_id: bundle }, home, calls => trustworthy(calls, bundle)))
   } finally {
     closeApps()
     process.off('exit', closeApps)
   }
-}
-
-const completed = (calls: ToolCall[]) => calls.filter(call => call.status === 'completed' && !call.error && !call.result?.isError)
-/** A pass counts only if the calls show that this app, and no other, was really used. */
-export function trustworthy(calls: ToolCall[], bundle: string): string | undefined {
-  const done = completed(calls)
-  if (!done.some(call => call.tool === 'connect')) return 'QA never connected to the app'
-  if (calls.some(call => call.arguments?.bundle_id && call.arguments.bundle_id !== bundle)) return 'QA tried to use another app'
-  if (!done.some(call => ['tap', 'select', 'submit', 'press_button'].includes(call.tool))) return 'QA never acted on the app'
-  if (!done.some(call => call.tool === 'end_test')) return 'QA left no closed test as evidence'
-}
-/** The first line of each answer is written by our tool from the connections it saw, not by the script. */
-export function reached(calls: ToolCall[], app: string): string | undefined {
-  if (!completed(calls).some(call => call.tool === 'run_script' && String(call.result?.content?.[0]?.text).split('\n')[0].match(`^reached: (.*, )?${app}:`)))
-    return 'QA never reached the service'
 }

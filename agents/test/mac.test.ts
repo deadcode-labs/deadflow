@@ -6,8 +6,8 @@ import { basename, dirname, join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { cleanEnv, requireChatGPT, requireClaude, requireIncluded } from '../accounts.ts'
 import { executor, type Exec } from '../exec.ts'
-import { bundleId, packageApp } from '../package.ts'
-import { checkSuite, isolation } from '../swift.ts'
+import { bundleId, packageApp, packageFolder, packageForSimulator } from '../package.ts'
+import { checkScript, checkSuite, isolation } from '../swift.ts'
 
 const exec = executor(new AbortController().signal)
 function folder(t: TestContext) {
@@ -132,6 +132,50 @@ describe('packaging', { concurrency: true }, () => {
     assert.match(result.output!, /no icon/)
     assert.equal(existsSync(target), false)
     assert.match((await project(t, 'cp -R "$2/Cup.app" "$2/Two.app"').pack()).rejected!, /exactly one app/)
+  })
+})
+
+describe('results of other kinds', { concurrency: true }, () => {
+  const sources = (t: TestContext, script: string) => {
+    const root = folder(t), target = join(root, 'apps/one')
+    const checkout = () => {
+      const tree = join(mkdtempSync(join(root, 'work-')), 'checkout')
+      mkdirSync(tree)
+      writeFileSync(join(tree, 'pack'), '#!/bin/sh\nset -e\n' + script, { mode: 0o755 })
+      return tree
+    }
+    return { target, checkout }
+  }
+  test('a folder is kept as the script left it, and made again only if it changes', async t => {
+    const { target, checkout } = sources(t, 'date +%s%N > "$2/when"; echo made > "$2/game"')
+    const make = async () => (await packageFolder(exec, checkout(), 'pack', target)).folder!
+    const folder = await make(), when = () => readFileSync(join(folder, 'when'), 'utf8'), first = when()
+    await make()
+    assert.equal(when(), first)
+    writeFileSync(join(folder, 'game'), 'changed')
+    await make()
+    assert.equal(readFileSync(join(folder, 'game'), 'utf8'), 'made\n')
+    const refused = async (script: string) => { const s = sources(t, script); return packageFolder(exec, s.checkout(), 'pack', s.target) }
+    assert.match((await refused('true')).rejected!, /left nothing/)
+    await assert.rejects(refused('ln -s /etc/hosts "$2/link"'), /cannot be opened/)
+  })
+  test('only one app built for the simulator is accepted', async t => {
+    const app = (platform: string) => `mkdir "$2/Cup.app"; cat > "$2/Cup.app/Info.plist" <<'END'
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.example.cup</string>
+<key>CFBundleSupportedPlatforms</key><array><string>${platform}</string></array></dict></plist>
+END
+`
+    const make = (script: string) => { const s = sources(t, script); return packageForSimulator(exec, s.checkout(), 'pack', s.target) }
+    const good = await make(app('iPhoneSimulator'))
+    assert.deepEqual([basename(good.app!), good.bundle], ['Cup.app', 'dev.example.cup'])
+    assert.match((await make(app('iPhoneOS'))).rejected!, /for the iOS simulator/)
+    assert.match((await make(app('iPhoneSimulator') + 'cp -R "$2/Cup.app" "$2/Two.app"')).rejected!, /exactly one app/)
+  })
+  test('a script of tests is judged by its exit code, and its isolation is not a failure of the code', async t => {
+    const run = (script: string) => checkScript(exec, sources(t, script).checkout(), 'pack')
+    assert.equal((await run('echo fine')).passed, true)
+    assert.equal((await run('echo "1 is not 2"; exit 1')).cause, 'code')
+    assert.equal((await run('echo mine > /Users/Shared/deadflow-test')).cause, 'denied')
   })
 })
 

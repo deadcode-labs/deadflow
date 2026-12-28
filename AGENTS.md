@@ -20,7 +20,8 @@ Each fact lives in one of them; link to it from the others. `notes/` and `work/`
 | `core/gate.blood`, `core/tests.blood` | Integration rules by commit, and verification of the model. |
 | `agents/flow.ts`, `agents/project.ts` | Orchestration from the log, and validation of `.deadflow/flow.json` from the starting commit. |
 | `agents/real.ts`, `agents/claude.ts`, `agents/codex.ts` | Instructions, running the models and working out the verdict. Claude analyzes and develops. Codex reviews and does QA. |
-| `agents/kinds.ts`, `agents/compose.ts`, `agents/api-tools.ts` | Tests and QA on the version under test: Swift and Fingertip for macOS, Docker Compose for APIs. |
+| `agents/kinds.ts`, `agents/compose.ts`, `agents/api-tools.ts` | Tests and QA on the version under test, for each kind of project. |
+| `agents/tools.ts`, `agents/kymo.ts`, `agents/simulator.ts` | What the tester uses: the tools DeadFlow brings, those a project declares, a private browser and a simulator of the run. |
 | `agents/swift.ts`, `agents/package.ts`, `agents/exec.ts` | Isolated Swift tests, packaging the test app and running programs with a clean environment. |
 | `agents/accounts.ts` | Checks that Claude and Codex use the quota included in a personal subscription, before sending them the request. |
 | `agents/criteria.ts`, `agents/notices.ts`, `agents/weaker.ts` | Frozen criteria, notices and comparison of tests. `weakening.py` is an unchanged copy from ODD-H 0.22.0: change it there and copy it again. |
@@ -56,4 +57,4 @@ agents/node_modules/.bin/tsc -p agents/tsconfig.json
 
 Rebuild `core/build/deadflow` before testing changes in the engine. The suites use simulated agents and temporary folders. Run them separately, because the engine's recovery tests depend on timing. The restart tests in `agents/test/` need `pgrep` to be able to list processes. For an isolated manual test, `DEADFLOW_RUNS` changes the folder of the runs and `DEADFLOW_PARTS` allows using `agents/test/fake.ts`; the README has a complete example.
 
-A real run spends the person's Claude and Codex subscriptions and needs, depending on the project, Swift and Fingertip or Docker Compose. Delivery by pull request uses their Git and `gh` credentials. `agents/test/judge.ts RUN_ID COMMIT...` also calls the real reviewer: it shows how it judges known commits before its instructions are changed.
+A real run spends the person's Claude and Codex subscriptions and needs, depending on the project, Swift, Fingertip, Kymo or Docker Compose. Delivery by pull request uses their Git and `gh` credentials. `agents/test/judge.ts RUN_ID COMMIT...` also calls the real reviewer: it shows how it judges known commits before its instructions are changed.

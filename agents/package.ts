@@ -1,5 +1,5 @@
 // Turns one version of a macOS project into an app of its own, with its own data.
-import { accessSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join, sep } from 'node:path'
 import { requireThat, type Exec } from './exec.ts'
@@ -49,10 +49,63 @@ function savedSeal(target: string): Seal | undefined {
   } catch { /* Without a readable seal there is nothing to trust. */ }
 }
 
+export type Packaged = { app?: string, rejected?: string, output?: string }
+type Ran = { out: string, output: string } | { out?: undefined, rejected: string, output: string }
+/** Runs the project's own script with `empaquetar <folder>`, isolated like its tests. */
+async function runScript(exec: Exec, checkout: string, script: string): Promise<Ran> {
+  const out = join(realpathSync(dirname(checkout)), 'salida')
+  mkdirSync(out, { mode: 0o700 })
+  const isolated = await isolation(exec, checkout)
+  const result = await isolated.run(checkout, [join(checkout, script), 'empaquetar', out]).finally(isolated.clean)
+  const output = [result.output, result.error].filter(Boolean).join('\n').trim().slice(-5200)
+  if (!result.ok) return { rejected: denial(output)?.replace('The tests tried', 'The script tried') ?? 'The script could not package the app', output }
+  // The script can write next to this folder, so it could have left a link in its place.
+  requireThat(lstatSync(out, { throwIfNoEntry: false })?.isDirectory() && realpathSync(out) === out, problem)
+  return { out, output }
+}
+
+/** Every file with its place, permission to run and content. */
+function digest(folder: string) {
+  const hash = createHash('sha256')
+  for (const name of (readdirSync(folder, { recursive: true }) as string[]).sort()) {
+    const path = join(folder, name), about = lstatSync(path)
+    hash.update(JSON.stringify([name, about.mode & 0o111, about.isSymbolicLink() ? readlinkSync(path) : ''])).update(about.isFile() ? createHash('sha256').update(readFileSync(path)).digest() : '')
+  }
+  return hash.digest('hex')
+}
+/** What the script leaves, as it is, for results that need no identity of their own because they are used somewhere disposable. */
+export async function packageFolder(exec: Exec, checkout: string, script: string, target: string): Promise<{ folder?: string, rejected?: string, output?: string }> {
+  const folder = join(target, 'result'), seal = join(target, 'sello.json')
+  try { if (JSON.parse(readFileSync(seal, 'utf8')).hash === digest(folder)) return { folder } } catch { /* Missing or damaged: it is made again. */ }
+  const ran = await runScript(exec, checkout, script)
+  if (!ran.out) return ran
+  if (!readdirSync(ran.out).length) return { rejected: 'The script left nothing in the given folder', output: ran.output }
+  checkBundle(ran.out)
+  rmSync(target, { recursive: true, force: true })
+  mkdirSync(target, { recursive: true, mode: 0o700 })
+  cpSync(ran.out, folder, { recursive: true, verbatimSymlinks: true })
+  writeFileSync(seal, JSON.stringify({ hash: digest(folder) }), { mode: 0o600 })
+  return { folder }
+}
+export async function packageForSimulator(...args: Parameters<typeof packageFolder>): Promise<Packaged & { bundle?: string }> {
+  const { folder, rejected, output } = await packageFolder(...args)
+  if (!folder) return { rejected, output }
+  const apps = readdirSync(folder).filter(name => name.endsWith('.app'))
+  if (apps.length !== 1) return { rejected: 'The script has to leave exactly one app in the given folder', output }
+  const app = join(folder, apps[0])
+  const read = async (key: string) => {
+    const r = await args[0](folder, '/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', join(app, 'Info.plist')])
+    return r.ok ? line(r.output) : ''
+  }
+  if (await read('CFBundleSupportedPlatforms.0') !== 'iPhoneSimulator') return { rejected: 'The script has to build the app for the iOS simulator', output }
+  const bundle = await read('CFBundleIdentifier')
+  if (!/^[\w.-]+$/.test(bundle)) return { rejected: 'The app has no valid bundle identifier', output }
+  return { app, bundle }
+}
+
 /** The identity of the app of one version, which no other app has. */
 export const bundleId = (id: string, version: string) => `dev.deadflow.${id.slice(0, 8)}.${version.slice(0, 8)}.qa`
-export type Packaged = { app?: string, rejected?: string, output?: string }
-/** Runs the project's own script with `empaquetar <folder>`, isolated like its tests.
+/** Packages a macOS app with the project's script.
  * The identity is written afterwards, so the project cannot choose which data the app opens. */
 export async function packageApp(exec: Exec, checkout: string, script: string, target: string, id: string, version: string): Promise<Packaged> {
   const short = version.slice(0, 8)
@@ -71,19 +124,9 @@ export async function packageApp(exec: Exec, checkout: string, script: string, t
   }
   const saved = savedSeal(target)
   if (saved && await intact(join(target, saved.app), saved.hash)) return { app: join(target, saved.app) }
-  const out = join(realpathSync(dirname(checkout)), 'salida')
-  mkdirSync(out, { mode: 0o700 })
-  const isolated = await isolation(exec, checkout)
-  const result = await isolated.run(checkout, [join(checkout, script), 'empaquetar', out]).finally(isolated.clean)
-  const output = [result.output, result.error].filter(Boolean).join('\n').trim().slice(-5200)
-  if (!result.ok) {
-    // Xcode's tools report the cache they could not save and carry on. That is never the reason.
-    const relevant = output.split('\n').filter(line => !/^\w+: error: couldn't create cache file /.test(line)).join('\n')
-    return { rejected: denial(relevant)?.replace('The tests tried', 'The script tried') ??
-      'The script could not package the app', output }
-  }
-  // The script can write next to this folder, so it could have left a link in its place.
-  requireThat(lstatSync(out, { throwIfNoEntry: false })?.isDirectory() && realpathSync(out) === out, problem)
+  const ran = await runScript(exec, checkout, script)
+  if (!ran.out) return ran
+  const { out, output } = ran
   const apps = readdirSync(out).filter(name => name.endsWith('.app'))
   if (apps.length !== 1) return { rejected: 'The script has to leave exactly one app in the given folder', output }
   const built = join(out, apps[0])

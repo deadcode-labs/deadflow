@@ -66,6 +66,7 @@ const list = (items: string[]) => items.map(i => '- ' + i).join('\n')
 const asked = (c: Context) => `The person asked for this, verbatim:\n<request>\n${c.run.request}\n</request>\n` +
   c.returned.map(r => `Later they tried a version and sent it back saying:\n<request>\n${r}\n</request>\n`).join('')
 
+const audience = { 'mac-app': 'a person using the app', 'ios-app': 'a person using the app', web: 'a person using the website', api: 'a client of the service', build: 'a person using the result' }
 const project = (c: Context) => `The project is ${c.project.about}${c.project.read.length ? ` Read ${c.project.read.join(', ')} first.` : ''}\n`
 
 export default {
@@ -75,7 +76,7 @@ export default {
     const r = await claude({ cwd: c.repo, write: false, maxTurns: 40, minutes: 10, signal: c.signal, schema: analysisSchema, prompt:
       asked(c) + project(c) + `Find out what is behind the request and answer with its type, its size, a short plan for the developer and the criteria for accepting it.
 "small" means one developer can do it in one sitting without design decisions. The plan names causes and places in the code, not patches.
-Criteria describe behavior visible from outside, to ${c.project.qa.kind === 'api' ? 'a client of the service' : 'a person using the app'}, only what the request needs but covering all of its words.
+Criteria describe behavior visible from outside, to ${audience[c.project.qa.kind]}, only what the request needs but covering all of its words.
 The tester will not see the code or the plan, and works in these conditions, so each criterion must be something they can bring about:\n<conditions>\n${c.project.qa.guide}\n</conditions>` })
     await c.note(r.spent)
     const analysis = r.data as Analysis

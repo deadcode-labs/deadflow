@@ -34,6 +34,8 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 
 **The project describes itself.** Its configuration is committed with its code and read from the starting commit, so an agent cannot change how it is judged.
 
+**The project chooses its QA tool.** DeadFlow prepares the result and hands it to an MCP server. Fingertip and Kymo are the same kind of data that a project can [declare for another](configuration.md#another-tool-for-qa). With the ones it brings, DeadFlow also checks in the calls that the tester used this result and no other. With another it can only check that something was done.
+
 **Hooks only watch.** If one fails or is slow, the run goes on. Answers come in through another way.
 
 ## Known limits
@@ -43,6 +45,9 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 - Recovery was tested by killing the engine, not by cutting the power.
 - Codex can read the whole disk while it reviews, although it cannot write.
 - The notification that a run waits is sent once, and nothing checks that it was seen. macOS files it without showing it during a Focus, or while the screen is mirrored or shared unless its settings allow it. It appears under Script Editor's name, because `osascript` sends it.
+- The browser that tests a website is held to this Mac, not to one port, so a page can reach other services on it. A tester that opens another address cannot pass the version.
+- An iOS app under test has the Mac's network, because the simulator does.
+- A QA tool declared by a project runs with the person's permissions.
 - Asking for a yes in a terminal does not stop an agent that imitates one.
 - Claude cannot compile while it develops, so a compilation error costs a version.
 - The comparison of tests has been tried in real runs only where no test got weaker. Its notices have been tested only with simulated agents.
@@ -52,6 +57,6 @@ So the engine has no interface, and exposes [events](events.md) so that one can 
 
 - **Large features**: a plan divided in parts, approved by a person before development. Today the size is noted and changes nothing.
 - **Questions during a run**: waiting for an answer when a product decision changes the result.
-- **More kinds of QA**: websites and games.
+- **QA of games**: a project can declare [its own tool](configuration.md#another-tool-for-qa), but DeadFlow brings none.
 - **More kinds of delivery**: a build or a deployment, and a release step.
 - **A read-only 3D viewer** that shows the state of a run. Approving, returning and cancelling would stay outside it.

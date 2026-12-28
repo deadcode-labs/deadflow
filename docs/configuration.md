@@ -4,7 +4,10 @@ A project says how it is worked on in a `.deadflow/` folder, committed with its 
 
 - [`flow.json`](#flowjson)
 - [Tests and QA of a macOS app](#tests-and-qa-of-a-macos-app)
+- [Tests and QA of an iOS app](#tests-and-qa-of-an-ios-app)
 - [Tests and QA of an API](#tests-and-qa-of-an-api)
+- [QA of a website](#qa-of-a-website)
+- [Another tool for QA](#another-tool-for-qa)
 - [The guide for the tester](#the-guide-for-the-tester)
 - [Delivery](#delivery)
 - [Environment variables](#environment-variables)
@@ -35,8 +38,8 @@ Every key is required, and unknown ones are an error.
 | `about` | What the project is, in one sentence for the agents |
 | `read` | Files with the project's conventions, from the root of the repository. Can be empty |
 | `flows` | The checks for each type of request |
-| `tests` | How it is tested: `swift` or `compose` |
-| `qa` | How the result is used: `mac-app` or `api`, with a guide for the tester |
+| `tests` | How it is tested: `swift`, `compose` or `script` |
+| `qa` | How the result is used: `mac-app`, `ios-app`, `web`, `api` or `build`, with a guide for the tester |
 | `delivery` | What happens once you approve |
 
 In `flows`, analysis decides whether the request is a `bug`, a `feature` or a `task`, and that picks the list. The checks are `tests`, `review` and `qa`:
@@ -44,6 +47,8 @@ In `flows`, analysis decides whether the request is a `bug`, a `feature` or a `t
 - They run in order, and each one starts only if the one before it passed. Put QA after the review: it is the slowest check, and this way it is not spent on a version the review rejects.
 - Those in a nested list, as in `["tests", ["review", "qa"], "approval"]`, run at the same time and all of them end, even if one fails. A version that passes is ready sooner and one that fails gets every report at once, but QA is paid for in every version.
 - Each list needs at least one check, none twice, and `approval` at the end.
+
+Any kind of `tests` goes with any kind of `qa`. A project with no tests of its own can use `script` with one that only builds.
 
 ## Tests and QA of a macOS app
 
@@ -53,9 +58,26 @@ In `flows`, analysis decides whether the request is a `bug`, a `feature` or a `t
 | `qa.package` | Script that packages the app, from the root of the repository |
 | `qa.guide` | File in `.deadflow/` with [what the tester has to know](#the-guide-for-the-tester) |
 
-DeadFlow calls the script as `SCRIPT empaquetar FOLDER`. The script has to be executable and leave exactly one `.app` in that folder.
+DeadFlow calls the packaging script as `SCRIPT empaquetar FOLDER`. The script has to be executable and leave exactly one `.app` in that folder. It runs together with the tests, so a version that cannot be packaged is rejected before the review.
 
 Tests and packaging run in a sandbox with no network, an empty home and no Git data. The app then gets an identity and a data folder of its own, so it does not touch the one you have installed. QA drives it with Fingertip.
+
+A package with no `swift test`, or with more to check, can use a script instead: `"tests": { "kind": "script", "run": "scripts/check" }`. It is an executable file, from the root of the repository, that runs in the same sandbox. Its exit code is the result.
+
+macOS does not allow a sandbox inside another. When the script calls `swift` itself, it has to add `--disable-sandbox`; `xcodebuild` is already prepared for it.
+
+## Tests and QA of an iOS app
+
+```json
+{
+  "tests": { "kind": "script", "run": "scripts/check" },
+  "qa": { "kind": "ios-app", "guide": "qa.md", "package": "scripts/package", "device": "iPhone 18 Pro" }
+}
+```
+
+`qa.package` is called as for a macOS app, and leaves one `.app` built for the simulator. `qa.device` is a model from `xcrun simctl list devicetypes`.
+
+Each QA creates a simulator, installs the app in it and deletes it at the end. Yours are not touched. QA drives it with Fingertip, whose keyboard types only what a US keyboard has. An app in the simulator uses the Mac's network.
 
 ## Tests and QA of an API
 
@@ -107,6 +129,65 @@ networks:
 ```
 
 When the tests pass, the report keeps only the output lines that start with `== ` or `Tests:`. If Docker, the network or npm fails, the attempt stops and can be resumed; the code is not blamed.
+
+## QA of a website
+
+```json
+{
+  "qa": { "kind": "web", "file": "compose.yml", "guide": "qa.md", "app": "web", "port": 3000 }
+}
+```
+
+| Key | What it says |
+| --- | --- |
+| `qa.file` | Compose file, in `.deadflow/`, with [the same advice as an API](#tests-and-qa-of-an-api) |
+| `qa.app` | Service that answers the browser. Give it a health check |
+| `qa.port` | Port where that service listens, inside its network |
+
+DeadFlow adds a container of its own that lets this Mac reach that port. The service needs no published port, and its network can stay `internal`. A site that has to know its own address can take it from `DEADFLOW_URL`.
+
+QA drives the site with Kymo. It opens a private copy with an empty profile, so it does not see your sessions or your saved logins.
+
+## Another tool for QA
+
+`mac-app` and `ios-app` use Fingertip, and `web` uses Kymo. A project can declare another MCP server in `qa.tool`, with no change in DeadFlow:
+
+```json
+{
+  "qa": {
+    "kind": "web", "file": "compose.yml", "guide": "qa.md", "app": "web", "port": 3000,
+    "tool": {
+      "name": "browser",
+      "command": "/opt/homebrew/bin/my-browser-mcp",
+      "args": ["--start", "{url}"],
+      "tools": ["open", "click", "type", "read"],
+      "acts": ["click", "type"],
+      "instructions": "browser.md"
+    }
+  }
+}
+```
+
+| Key | What it says |
+| --- | --- |
+| `name` | Short name of the server |
+| `command`, `args` | Program, with its absolute path, and its arguments |
+| `tools` | The only tools the tester gets |
+| `acts` | Those of `tools` that use the result. QA passes only if one of them worked |
+| `instructions` | File in `.deadflow/` that tells the tester how to use them |
+
+`args` and the instructions can name what DeadFlow prepared:
+
+| Kind of QA | Names |
+| --- | --- |
+| `mac-app` | `{app}`, `{bundle_id}`, `{run}` |
+| `ios-app` | `{app}`, `{bundle_id}`, `{udid}`, `{run}` |
+| `web` | `{url}`, `{run}` |
+| `build` | `{folder}`, `{run}` |
+
+`build` is for a result that is none of the others, such as a game or a command. `qa.package` leaves whatever it wants in the folder, and `qa.tool` is required.
+
+The server runs as you, outside any sandbox. An `api` takes no `tool`: to test a service with your own, declare it as `web`.
 
 ## The guide for the tester
 
