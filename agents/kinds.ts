@@ -140,17 +140,18 @@ export async function withBench<T>(c: Context, commit: string, use: (bench: Benc
   }
 }
 
-/** For `deadflow init`: whether the configuration of this commit works, with no model using the result.
- * Compose files that a model wrote and nobody `reviewed` are checked before Docker gets them.
- * An error means that it cannot be known here and now. */
-export async function tryOut(c: Context, commit: string, reviewed: boolean): Promise<Outcome> {
-  const { tests, qa } = c.project
-  const files = [...new Set([tests, qa].flatMap(p => 'file' in p ? [p.file] : []))]
-  if (files.length && !(await dockerAnswers(c.signal))) throw Error('Docker is not running, and this project needs it. Open it and try again')
-  if (!reviewed) for (const file of files) {
+/** For `deadflow init`: what the Compose files of this commit, which a model wrote, ask from this Mac and cannot have. Docker does not have to be running. */
+export async function refuses(c: Context, commit: string): Promise<string | undefined> {
+  for (const file of new Set([c.project.tests, c.project.qa].flatMap(p => 'file' in p ? [p.file] : []))) {
     const wrong = await confined(services(c, commit, file, 'qa'), c.signal)
-    if (wrong) return { passed: false, report: `${file}: ${wrong}` }
+    if (wrong) return `${file}: ${wrong}`
   }
+}
+/** For `deadflow init`: whether the configuration of this commit works, with no model using the result.
+ * An error means that it cannot be known here and now. */
+export async function tryOut(c: Context, commit: string): Promise<Outcome> {
+  const { tests, qa } = c.project
+  if (('file' in tests || 'file' in qa) && !(await dockerAnswers(c.signal))) throw Error('Docker is not running, and this project needs it. Open it and try again')
   const suite = runTests(c, commit)
   const starts = async (): Promise<Outcome> => {
     // The app of a Mac is already packaged with the tests.

@@ -67,6 +67,7 @@ export default {
       tests: { kind: 'script', run: '.deadflow/check' }, qa: { kind: 'mac-app', guide: 'qa.md', package: 'pack' } }))
     return { summary: 'A test app', missing: ['a signature'], stop: how === 'broken' ? 'its own tests fail' : '' }
   },
+  async refuses(c) { return await call(c, 'refuses') === 'passed' ? undefined : 'it cannot use "privileged"' },
   async tryOut(c) {
     const how = await call(c, 'try')
     if (how === 'stuck') throw Error('Docker is not running')
