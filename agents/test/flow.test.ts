@@ -96,7 +96,8 @@ describe('flow', { concurrency: 5 }, () => {
   for (const how of ['git', 'git-stops'])
   it(`nothing development leaves in Git runs or stays (${how})`, async () => {
     const t = setup(`develop:${how}`)
-    for (const [key, value] of [['filter.own.clean', './filter.sh'], ['filter.own.smudge', './filter.sh'], ['filter.own.required', 'true'], ['core.fsmonitor', './monitor.sh'], ['core.hooksPath', 'hooks']])
+    for (const [key, value] of [['filter.own.clean', './filter.sh'], ['filter.own.smudge', './filter.sh'], ['filter.own.required', 'true'], ['core.fsmonitor', './monitor.sh'], ['core.hooksPath', 'hooks'],
+      ['hook.own.command', './filter.sh'], ['hook.own.event', 'pre-commit']])
       git(t.source, 'config', key, value)
     let run = t.cli('new', t.source, 'fix')
     if (how === 'git-stops') { await run; run = t.cli('resume', t.id()) }
