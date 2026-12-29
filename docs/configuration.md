@@ -252,7 +252,7 @@ A text file for someone who will use the result without seeing the code. Analysi
 - It is opened only when you approve, with your own `git` and `gh` session. DeadFlow does not merge it.
 - It has a single commit with exactly the approved files. `.deadflow/` stays as it is on GitHub.
 - GitHub must already have the commit the run starts from. If not, the request is rejected at the beginning.
-- If it is interrupted, resuming finds the pull request that was already open.
+- If it is interrupted, resuming finds the pull request that was already open and [checks that it is the right one](flow.md#stopping-and-resuming).
 
 ## Environment variables
 

@@ -5,6 +5,8 @@ import { join } from 'node:path'
 
 /** The hook of the runs in the tests: the real one would show the person notifications. */
 export const quiet = join(import.meta.dirname, '../../core/test/hook.ts')
+/** How long a test waits for something a run has to do, in ms. Only one that never comes takes it all: the suites run at the same time and slow each other down. */
+export const patience = 30_000
 export const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 export const flow = {
   about: 'a test.', read: [], delivery: 'merge',

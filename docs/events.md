@@ -61,7 +61,7 @@ type Event = {
 
 ## All the events
 
-There are 33. "Commit" says whether the event names a version.
+There are 34. "Commit" says whether the event names a version.
 
 | Event | Stage | By | Commit | When |
 | --- | --- | --- | --- | --- |
@@ -90,6 +90,7 @@ There are 33. "Commit" says whether the event names a version.
 | [`decision.refused`](#approval) | approval | person | yes | The answer was about a version that is not the current one |
 | [`integrated`](#delivery) | integration | flow | yes | Delivery is about to start |
 | [`merged`](#delivery) | integration | flow | yes | Delivered in the run's own branch |
+| [`pull_request.prepared`](#delivery) | integration | flow | yes | The commit for the pull request exists here. Nothing is published yet |
 | [`pull_request.opened`](#delivery) | integration | flow | yes | Delivered as a pull request |
 | [`integration.refused`](#refusals) | the asker's | the asker | yes | Delivery was asked for without all the evidence |
 | [`report.refused`](#refusals) | the asker's | the asker | as sent | The engine did not accept what it was told |
@@ -180,9 +181,12 @@ In rare cases a result has no verdict before it: the engine died after keeping t
 | --- | --- |
 | `integrated` | Empty |
 | `merged` | `the branch deadflow/ID`. In runs from before worktrees, `main of the working copy only` |
+| `pull_request.prepared` | Full SHA of the commit to publish, which is not the approved one: that is its `commit` |
 | `pull_request.opened` | URL of the pull request |
 
 **`integrated` is an intention, not a result.** It is saved before anything is touched, so an interrupted delivery can be continued. Wait for `merged` or `pull_request.opened` to say it was delivered. `merged` confirms that the branch was at the approved commit, its `commit`, just before it was saved; the branch can move later. Runs from before worktrees, and those delivered before this was checked, do not confirm it. The pull request is only open: DeadFlow does not merge it, and nothing in the log says when someone does.
+
+`pull_request.prepared` does not confirm a delivery either. It is saved once and synced to disk before the branch is published, and resuming [compares GitHub with it](flow.md#stopping-and-resuming). Runs from before 29 December 2026 can lack it, even with `pull_request.opened`.
 
 ### Refusals
 
@@ -243,7 +247,7 @@ stage.started analysis → (progress) → criteria.frozen → analysis.done → 
     stage.started review → (progress) → review.verdict → review.passed
     stage.started qa → (progress) → qa.verdict → qa.passed
     approval.requested
-decision.approved → integrated → merged | pull_request.opened → run.finished
+decision.approved → integrated → merged | pull_request.prepared → pull_request.opened → run.finished
 ```
 
 The checks and their order depend on the project and on the type of request. The ones above are the usual ones for a bug. If the project groups review and QA, both start together, their verdicts come in any order, and then their results come together.

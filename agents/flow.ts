@@ -1,11 +1,11 @@
 // The development flow, run by the engine as its agent: flow.ts AFTER RUN_DIR
 // Every step is chosen by reading the log again, so resuming is the same as going on.
 import { execFileSync } from 'node:child_process'
-import { constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync,readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { answers, freeze, told, unchanged } from './criteria.ts'
-import { pullRequest } from './deliver.ts'
+import { prepare, pullRequest } from './deliver.ts'
 import { notices, reported, type Event } from './notices.ts'
 import type { Setup } from './init.ts'
 import { guarded } from './git.ts'
@@ -208,8 +208,14 @@ async function step(): Promise<boolean> {
     const settled = answers(all, head), criteria = settled.length ? settled.map(c => `- ${c.line} (${told(c)})`) : analysis.criteria.map(c => '- ' + c)
     const body = `${all.findLast(e => e.kind === 'commit')!.note}\n\nAcceptance criteria:\n${criteria.join('\n')}\n\n` +
       `Passed in DeadFlow run ${run.id}: ${checks}. Approved by a person.`
-    const url = pullRequest(dir, run.id, run.base, head, { repository: project.delivery.repository, branch: run.branch! }, analysis.summary.split('\n')[0].slice(0, 70), body)
-    await emit('integration', 'flow', 'pull_request.opened', head, url)
+    const target = { repository: project.delivery.repository, branch: run.branch! }, title = analysis.summary.split('\n')[0].slice(0, 70)
+    const prepared = all.findLast(e => e.kind === 'pull_request.prepared' && e.commit === head)?.note
+    // Saved before anything is published: it is the only proof of which commit is this run's.
+    if (!prepared) { await accepted('integration', 'flow', 'pull_request.prepared', head, prepare(dir, run.id, run.base, head, target, title, body)); return true }
+    // The engine syncs each line after writing it, so one that can be read, also by a resumed run, may not be on disk yet.
+    const saved = openSync(log, 'r')
+    try { fsyncSync(saved) } finally { closeSync(saved) }
+    await emit('integration', 'flow', 'pull_request.opened', head, pullRequest(dir, run.id, prepared, target, title, body))
     return true
   }
   if (!has('merged')) {
