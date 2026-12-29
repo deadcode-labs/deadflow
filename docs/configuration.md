@@ -29,6 +29,8 @@ The folder is read once, from the commit the run starts from, and kept with the 
 
 Delivery is a pull request when `origin` is on GitHub, and a merge otherwise. Both that and `flows` are fixed: Claude cannot choose them. It cannot declare [a tool of its own](#another-tool-for-qa) either, and a Compose file that asks for ports, folders of the Mac or privileges is refused before Docker starts it. So a project whose result is not an app, a website or a service has to be configured by hand.
 
+The networks and volumes of that file have to belong to the run, because they are removed with it. The simple way is to leave out their `name`: Compose then gives them one of the run. A `name` is accepted only if it starts with `${COMPOSE_PROJECT_NAME}_` and could not be of another Compose project: `${COMPOSE_PROJECT_NAME}_data` is fine, and `${COMPOSE_PROJECT_NAME}_cache_data` is not.
+
 ### With a folder already there
 
 If the project already has a `.deadflow/` folder, committed or not, `init` only tries it. It uses no model and changes nothing, so it is also the way to check what you wrote or corrected.
