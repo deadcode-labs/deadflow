@@ -5,6 +5,7 @@ import { existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { compare } from './git.ts'
 import { init } from './init.ts'
 import { root } from './run.ts'
 import { serve } from '../viewer/server.ts'
@@ -17,7 +18,7 @@ const usage = `usage: deadflow [COMMAND]
   deadflow status ID [--full]       what tests, review and QA said, and what comes next
   deadflow watch [ID]               follow a run; Ctrl-C stops watching, not the run
   deadflow view                     open a web page with the runs; it only reads
-  deadflow diff [ID]                the change that waits for you
+  deadflow diff [ID] [COMMIT]       the change that waits for you, or that of another version
   deadflow approve [ID] [COMMIT]    show what approving does, ask, and deliver it
   deadflow return [ID] "REASON"     send the change back to development
   deadflow resume [ID]              go on with a run that stopped
@@ -107,6 +108,27 @@ async function approve(id: string, given?: string) {
   return name === 'done' ? 0 : 1
 }
 
+async function diff(id: string, given?: string) {
+  const { commit: last, all } = state(id), { base } = saved(id)
+  if (!last) throw Error(`run ${id} has no version yet`)
+  const commit = given === undefined ? last : given.length < 7 ? undefined : all.find(e => e.kind === 'commit' && e.commit.startsWith(given))?.commit
+  if (!commit) throw Error(`run ${id} has no version ${given}`)
+  // Ctrl-C has to wait for Git, which waits for its pager, before what they read is removed.
+  const stop = new AbortController(), abort = () => stop.abort(Error('stopped'))
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(s, abort)
+  // The terminal and the pager are the person's; what else is said to Git is not taken from their environment.
+  const mine = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_') || name === 'GIT_PAGER'))
+  try {
+    return await compare(repository(id), base, commit, (own, env) => new Promise<number>((done, fail) => {
+      stop.signal.throwIfAborted()
+      // With a HOME, Git would also read the attributes of the account, which can hide a change.
+      const git = spawn('/usr/bin/git', ['--git-dir', own, '-c', 'core.attributesFile=/dev/null', 'diff', base, commit, '--'], { stdio: 'inherit', env: { ...env, ...mine } })
+      stop.signal.addEventListener('abort', () => git.kill())
+      git.on('error', fail).on('close', code => done(code ?? 1))
+    }))
+  } catch (e) { throw stop.signal.aborted ? stop.signal.reason : e }
+}
+
 async function prepare(folder: string) {
   // Ctrl-C has to remove what is being tried before leaving.
   const stop = new AbortController(), abort = () => stop.abort(Error('stopped; nothing was changed'))
@@ -167,11 +189,8 @@ async function main([command, ...args]: string[]): Promise<number> {
       return 0
     }
     case 'diff': {
-      upTo(1)
-      const id = pick(args[0], ['waiting_for_person']), { commit } = state(id)
-      if (!commit) throw Error(`run ${id} has no version yet`)
-      return new Promise((done, fail) => spawn('/usr/bin/git', ['-C', repository(id), 'diff', saved(id).base, commit], { stdio: 'inherit' })
-        .on('error', fail).on('close', code => done(code ?? 1)))
+      upTo(2)
+      return diff(pick(args[0], ['waiting_for_person']), args[1])
     }
     case 'approve': upTo(2); return approve(pick(args[0], ['waiting_for_person']), args[1])
     case 'return': {

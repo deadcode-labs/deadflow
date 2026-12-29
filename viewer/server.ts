@@ -1,11 +1,11 @@
 // The web page that shows runs. It only reads: approving, returning and cancelling stay in the terminal.
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { answers } from '../agents/criteria.ts'
+import { compare } from '../agents/git.ts'
 import { root } from '../agents/run.ts'
 import { clean, describe, events, known, repository, runs, saved, state } from '../agents/state.ts'
 import { board } from './board.ts'
@@ -46,21 +46,11 @@ function detail(id: string) {
   }
 }
 
-/**
- * Agents write where a run works, a clone in old ones, so nothing in it is trusted: not its configuration, which can name programs to run,
- * nor what it says a commit holds. The two versions are copied to a repository of our own, where Git works out
- * the name of everything it receives, and compared there.
- */
 async function diff(id: string, commit: string) {
   if (!events(id).some(e => e.kind === 'commit' && e.commit === commit)) throw new Missing('that run has no such version')
-  const own = mkdtempSync(join(tmpdir(), 'deadflow-diff-')), { base } = saved(id)
-  const git = async (...args: string[]) => (await promisify(execFile)('/usr/bin/git', ['--git-dir', own, ...args], { maxBuffer: 20_000_000, env: { PATH: '/usr/bin:/bin',
-    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'file', GIT_TERMINAL_PROMPT: '0' } })).stdout
-  try {
-    await git('init', '-q', '--bare')
-    await git('fetch', '-q', '--no-tags', '--no-auto-maintenance', '--depth=1', repository(id), base, commit)
-    return await git('diff', '--no-color', base, commit, '--')
-  } finally { rmSync(own, { recursive: true, force: true }) }
+  const { base } = saved(id)
+  return compare(repository(id), base, commit, async (own, env) =>
+    (await promisify(execFile)('/usr/bin/git', ['--git-dir', own, 'diff', '--no-color', base, commit, '--'], { maxBuffer: 20_000_000, env })).stdout)
 }
 
 export function viewer(): Server {
@@ -75,7 +65,7 @@ export function viewer(): Server {
       const { pathname } = new URL(request.url ?? '/', 'http://localhost'), file = files[pathname]
       if (file) return send(200, file[1], readFileSync(join(import.meta.dirname, file[0]), 'utf8'))
       if (pathname === '/api/runs') return json(200, list())
-      const [, id, commit] = pathname.match(/^\/api\/runs\/([a-z0-9]+)(?:\/diff\/([0-9a-f]{40}))?$/) ?? []
+      const [, id, commit] = pathname.match(/^\/api\/runs\/([a-z0-9]+)(?:\/diff\/([0-9a-f]{40}|[0-9a-f]{64}))?$/) ?? []
       if (!id) throw new Missing('there is nothing here')
       try { known(id) } catch (e) { throw new Missing((e as Error).message) }
       return json(200, commit ? { diff: await diff(id, commit) } : detail(id))

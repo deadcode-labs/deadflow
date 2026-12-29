@@ -129,7 +129,7 @@ A request took between 10 and 17 minutes to reach approval in the first real run
 | `deadflow watch [ID]` | Follows a run until it needs you or ends. Ctrl-C stops watching, not the run |
 | `deadflow status ID [--full]` | What tests, review and QA said, and what comes next |
 | `deadflow view` | Opens a page with the runs, only on this computer. Ctrl-C closes it, not the runs |
-| `deadflow diff [ID]` | The change that waits for you |
+| `deadflow diff [ID] [COMMIT]` | The change that waits for you, or that of another version of the run |
 | `deadflow approve [ID] [COMMIT]` | Shows what approving will do, asks, and delivers |
 | `deadflow return [ID] "REASON"` | Sends the change back to development |
 | `deadflow resume [ID]` | Goes on with a run that stopped |

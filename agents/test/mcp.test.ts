@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -12,9 +12,9 @@ import { quiet, source as createSource } from './source.ts'
 async function setup(env: Record<string, string> = {}, declared?: null) {
   const root = mkdtempSync(join(tmpdir(), 'deadflow-mcp-')), source = createSource(root, declared)
   const all = { ...process.env, DEADFLOW_RUNS: root, DEADFLOW_PARTS: join(import.meta.dirname, 'fake.ts'), DEADFLOW_HOOK: quiet, FAKE: '', FAKE_DELAY: '5', ...env }
-  const connect = async () => {
+  const connect = async (server = join(import.meta.dirname, '../mcp.ts')) => {
     const client = new Client({ name: 'test', version: '1' })
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dirname, '../mcp.ts')], env: all }))
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: all }))
     return client
   }
   let client = await connect(), id = ''
@@ -29,7 +29,8 @@ async function setup(env: Record<string, string> = {}, declared?: null) {
   const file = (name: string) => join(root, id, name)
   const engine = () => execFileSync('pgrep', ['-f', `build/deadflow ${file('events.jsonl')}`], { encoding: 'utf8' }).trim()
   after(async () => { if (id) writeFileSync(file('events.jsonl.cancel'), ''); await client.close() })
-  return { root, source, call, file, tools: () => client.listTools(), close: () => client.close(), reopen: async () => { client = await connect() },
+  return { root, source, call, file, tools: () => client.listTools(), close: () => client.close(), reopen: async (server?: string) => { client = await connect(server) },
+    shell: (command: string) => execFileSync('/bin/sh', ['-c', command], { env: all, encoding: 'utf8' }),
     cli: (...args: string[]) => execFileSync('node', [join(import.meta.dirname, '../run.ts'), ...args], { env: all, encoding: 'utf8' }),
     kill: async () => { process.kill(Number(engine()), 'SIGKILL'); while ((await call('ver_estado', { id })).engine_running) await sleep(20) },
     refuses: async (name: string, args: object, why: RegExp) => { const r = await raw(name, args); assert.ok(r.isError); assert.match(r.content[0].text, why) },
@@ -64,13 +65,15 @@ describe('mcp', { concurrency: 5 }, () => {
     const first = await t.until('waiting_for_person')
     assert.equal(first.qa, 'passed: qa says passed'); assert.ok(first.engine_running)
     assert.equal(first.checks, 'tests,review,qa')
-    assert.match(first.see_the_change, new RegExp(` diff [0-9a-f]{40} ${first.commit}$`))
+    assert.match(first.see_the_change, new RegExp(`cli.ts'? diff ${id} ${first.commit}$`))
     assert.match(first.for_the_person, new RegExp(`approve ${id} ${first.commit}$`))
     await t.refuses('devolver', { id, commit: 'x', motivo: 'no' }, /version waiting is/)
     assert.equal((await t.call('devolver', { id, commit: first.commit, motivo: 'the list\njumps' })).reason, 'the list\njumps')
     const second = await t.until('waiting_for_person', 2)
     assert.notEqual(second.commit, first.commit)
     assert.equal(second.change, 'done')
+    // Each version adds a line. The command of the first report still shows the first one.
+    assert.match(t.shell(first.see_the_change), /\n@@ -0,0 \+1 @@\n/); assert.match(t.shell(second.see_the_change), /\n@@ -0,0 \+1,2 @@\n/)
     assert.deepEqual(second.rejected_before, [`${first.commit.slice(0, 8)} person: the list\njumps`])
     t.cli('approve', id, second.commit)
     const { result } = await t.until('done')
@@ -80,6 +83,19 @@ describe('mcp', { concurrency: 5 }, () => {
     assert.equal((await t.call('ver_estado')).latest[0].state, 'done')
   })
 
+  it('the command to see the change works as it is shown, also from a folder with spaces and quotes', async () => {
+    const t = await setup(), { id } = await t.call('pedir_cambio', { repo: t.source, pedido: 'fix' })
+    await t.until('waiting_for_person')
+    // A copy, because Node follows a link to the real folder.
+    const here = join(import.meta.dirname, '../..'), installed = join(t.root, "it's a copy")
+    for (const part of ['agents', 'viewer']) cpSync(join(here, part), join(installed, part), { recursive: true, filter: f => basename(f) !== 'node_modules' })
+    symlinkSync(join(here, 'agents/node_modules'), join(installed, 'agents/node_modules'))
+    await t.close(); await t.reopen(join(installed, 'agents/mcp.ts'))
+    const { see_the_change, for_the_person } = await t.call('ver_estado', { id })
+    assert.match(see_the_change, /^node '.*a copy\/agents\/cli\.ts' diff /); assert.match(for_the_person, /a copy\/agents\/cli\.ts' approve /)
+    assert.match(t.shell(see_the_change), /^diff --git a\/work\.txt b\/work\.txt\n[^]*\n\+round; feedback/)
+  })
+
   it('sends back and cancels with the engine stopped', async () => {
     const t = await setup()
     const { id } = await t.call('pedir_cambio', { repo: t.source, pedido: 'fix' })
@@ -87,7 +103,7 @@ describe('mcp', { concurrency: 5 }, () => {
     await t.kill()
     const still = await t.call('ver_estado', { id })
     assert.equal(still.state, 'waiting_for_person')
-    assert.match(still.for_the_person, new RegExp(`cli.ts approve ${id} ${commit}$`))
+    assert.match(still.for_the_person, new RegExp(`cli.ts'? approve ${id} ${commit}$`))
     await t.call('devolver', { id, commit, motivo: 'again' })
     await t.until('waiting_for_person', 2)
     await t.kill()

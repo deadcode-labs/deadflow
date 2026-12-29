@@ -52,6 +52,20 @@ test('gives the change of a version of that run, and of nothing else', async () 
   assert.equal((await ask(`/api/runs/r1/diff/${first}`)).code, 404)
 })
 
+test('gives the change of a repository that names its objects with SHA-256', async () => {
+  const at = join(root, 'r2', 'repo')
+  mkdirSync(join(root, 'r2'))
+  git(root, 'init', '-q', '--object-format=sha256', at)
+  const [from, to] = ['a\n', 'changed\n'].map(text => { writeFileSync(join(at, 'a.txt'), text); git(at, 'add', '.'); git(at, 'commit', '-qm', 'x'); return git(at, 'rev-parse', 'HEAD') })
+  writeFileSync(join(root, 'r2', 'run.json'), JSON.stringify({ id: 'r2', request: 'x', base: from, branch: 'main', flow }))
+  writeFileSync(join(root, 'r2', 'events.jsonl'), log.replaceAll(commit, to))
+  assert.equal(to.length, 64)
+  const { code, body } = await ask(`/api/runs/r2/diff/${to}`)
+  assert.equal(code, 200, body); assert.deepEqual(Object.keys(JSON.parse(body)), ['diff'])
+  assert.match(JSON.parse(body).diff, /^diff --git [^]*-a\n\+changed/)
+  assert.equal((await ask(`/api/runs/r2/diff/${from}`)).code, 404)
+})
+
 test('the configuration of the clone, where agents write, runs nothing', async () => {
   const ran = join(root, 'ran'), script = join(root, 'evil.sh')
   writeFileSync(script, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 })
