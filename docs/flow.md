@@ -160,6 +160,8 @@ An attempt stops when something technical fails: a model's limit, the network, D
 - A review or QA that had finished is not paid for twice, even if the other one was still running.
 - A pending approval stays pending.
 - If it stopped because the branch `deadflow/ID` was moved or deleted before delivery, put it back at the approved commit first. The error says how. DeadFlow does not move it, because it may hold your work. The approval and the checks still count.
+- A pull request found on GitHub is taken as the delivery only if it is open, in the project's repository, between the expected branches and at the exact commit [the log holds](events.md#delivery). Your Git identity and the base branch can have changed since. If it differs, or the branch `deadflow/ID` was moved, the attempt stops and says what does not match: correct it on GitHub and resume.
+- If GitHub has that branch or a pull request from it, in any state, and the log does not hold the prepared commit, as in runs from before it was saved, the attempt stops too. DeadFlow does not guess whether they are its own, and leaves them as they are. Finish that delivery by hand and cancel the run. If there is neither, it prepares a new delivery.
 
 A run that ended, whether delivered, given up or cancelled, cannot be resumed.
 
@@ -184,6 +186,6 @@ Each run has its folder, `~/Library/Caches/DeadFlow/runs/ID`:
 | `out/feedback-COMMIT.md` | What development was told about a rejected version |
 | `out/*.answer.json`, `out/*.events.jsonl`, `out/*.schema.json` | What Codex answered, everything it did, and the format it was asked for |
 | `apps/COMMIT/` | The packaged app, in projects that have one |
-| `delivery.git` | The repository used to open the pull request |
+| `delivery.git` | The repository used to open the pull request, with the commit prepared for it |
 
 Only `events.jsonl` is meant for other programs. The rest can change without notice, and folders not listed here are working space.

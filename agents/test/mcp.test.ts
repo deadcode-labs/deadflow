@@ -7,7 +7,7 @@ import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { quiet, source as createSource } from './source.ts'
+import { quiet, patience, source as createSource } from './source.ts'
 
 async function setup(env: Record<string, string> = {}, declared?: null) {
   const root = mkdtempSync(join(tmpdir(), 'deadflow-mcp-')), source = createSource(root, declared)
@@ -36,7 +36,7 @@ async function setup(env: Record<string, string> = {}, declared?: null) {
     refuses: async (name: string, args: object, why: RegExp) => { const r = await raw(name, args); assert.ok(r.isError); assert.match(r.content[0].text, why) },
     async until(state: string, versions = 0) {
       let s
-      for (const end = Date.now() + 15000; Date.now() < end; await sleep(30)) if ((s = await call('ver_estado', { id })).state === state && s.versions >= versions) return s
+      for (const end = Date.now() + patience; Date.now() < end; await sleep(30)) if ((s = await call('ver_estado', { id })).state === state && s.versions >= versions) return s
       assert.fail(`never ${state}: ${JSON.stringify(s)}`)
     } }
 }
@@ -60,7 +60,7 @@ describe('mcp', { concurrency: 5 }, () => {
     await t.refuses('devolver', { id, commit: 'x', motivo: 'no' }, /is working/)
     await t.close()
     const log = () => readFileSync(t.file('events.jsonl'), 'utf8')
-    for (const end = Date.now() + 15000; !log().includes('approval.requested'); await sleep(30)) assert.ok(Date.now() < end, 'died with the server')
+    for (const end = Date.now() + patience; !log().includes('approval.requested'); await sleep(30)) assert.ok(Date.now() < end, 'died with the server')
     await t.reopen()
     const first = await t.until('waiting_for_person')
     assert.equal(first.qa, 'passed: qa says passed'); assert.ok(first.engine_running)

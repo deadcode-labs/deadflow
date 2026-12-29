@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { quiet, git, source as createSource } from './source.ts'
+import { quiet, git, patience, source as createSource } from './source.ts'
 
 type Event = { kind: string, commit: string, stage: string, by: string, note: string }
 function setup(fake: string, delay = 5, more: Record<string, string> = {}) {
@@ -25,7 +25,7 @@ function setup(fake: string, delay = 5, more: Record<string, string> = {}) {
   return { root, source, cli, open: (existing: string) => { id = existing }, file, read, events, id: () => id,
     calls: (name: string) => read('calls.txt').split('\n').filter(l => l === name).length,
     async until(kind: string, times = 1) {
-      for (const end = Date.now() + 15000; Date.now() < end; await sleep(10))
+      for (const end = Date.now() + patience; Date.now() < end; await sleep(10))
         if (events().filter(e => e.kind === kind).length >= times) return events().findLast(e => e.kind === kind)!
       assert.fail(`never saw ${kind}: ${events().map(e => e.kind)}`)
     } }
@@ -65,7 +65,7 @@ describe('flow', { concurrency: 5 }, () => {
     }
     after(() => { if (two.id()) writeFileSync(join(root, two.id(), 'events.jsonl.cancel'), '') })
     const first = (await one.until('approval.requested')).commit
-    for (const end = Date.now() + 15000; !other('approval.requested') && Date.now() < end;) await sleep(10)
+    for (const end = Date.now() + patience; !other('approval.requested') && Date.now() < end;) await sleep(10)
     const second = other('approval.requested')!
     assert.equal(git(one.source, 'worktree', 'list').split('\n').length, 3)
     await Promise.all([one.cli('approve', one.id(), first), two.cli('approve', two.id(), second)])
