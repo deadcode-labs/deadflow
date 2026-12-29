@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import type { ToolCall, Server } from './codex.ts'
-import { compose, confined, dockerAnswers, door, withDoor, withServices, type Result, type Services } from './compose.ts'
+import { address, compose, confined, dockerAnswers, door, withDoor, withServices, type Result, type Services } from './compose.ts'
 import { executor } from './exec.ts'
 import type { Context } from './flow.ts'
 import { withKymo } from './kymo.ts'
@@ -77,6 +77,8 @@ export async function runTests(c: Context, commit: string): Promise<Outcome> {
   return { passed: false, report: [...(suite.passed ? [] : [suite.report]), `Packaging: ${app.rejected}\n${useful(app.output ?? '')}`].join('\n\n') }
 }
 
+/** Websites that `refuses` has looked at: they are tried with the same address and the same files, so with the same names. */
+const looked = new WeakMap<Context, Services>()
 /** Prepares what has to be tested, lets `use` work with it and removes it. Text means it could not even start, because of the code.
  * Without a tester, its private browser is not opened. */
 export async function withBench<T>(c: Context, commit: string, use: (bench: Bench) => Promise<T>, tester = true): Promise<T | string> {
@@ -110,7 +112,7 @@ export async function withBench<T>(c: Context, commit: string, use: (bench: Benc
     } }
   }
   if (qa.kind === 'web') {
-    const s = await withDoor(services(c, commit, qa.file, 'qa'), qa.app, qa.port, c.signal), url = s.url!
+    const s = looked.get(c) ?? await withDoor({ ...services(c, commit, qa.file, 'qa'), url: await address() }, qa.app, qa.port, c.signal), url = s.url!
     return withServices(s, c.signal, async () => {
       const broken = await build(s, qa.app, c.signal)
       if (broken) return broken
@@ -142,10 +144,21 @@ export async function withBench<T>(c: Context, commit: string, use: (bench: Benc
 
 /** For `deadflow init`: what the Compose files of this commit, which a model wrote, ask from this Mac and cannot have. Docker does not have to be running. */
 export async function refuses(c: Context, commit: string): Promise<string | undefined> {
-  for (const file of new Set([c.project.tests, c.project.qa].flatMap(p => 'file' in p ? [p.file] : []))) {
-    const wrong = await confined(services(c, commit, file, 'qa'), c.signal)
-    if (wrong) return `${file}: ${wrong}`
-  }
+  const { tests, qa } = c.project
+  const wrong = async (s: Services) => { const why = await confined(s, c.signal); return why && `${s.file}: ${why}` }
+  // Each one as it will be started, also when they share the file: what it asks for can depend on the variables it gets.
+  const early = 'file' in tests ? await wrong(services(c, commit, tests.file, 'tests')) : undefined
+  if (early || !('file' in qa)) return early
+  const s = services(c, commit, qa.file, 'qa')
+  if (qa.kind !== 'web') return wrong(s)
+  const site = { ...s, url: await address() }, alone = await wrong(site)
+  if (alone) return alone
+  // Again with the door, as it will be started: it uses a network that the project's file can also declare.
+  let open
+  try { open = await withDoor(site, qa.app, qa.port, c.signal) } catch (e) { return `${qa.file}: ${(e as Error).message}` }
+  const together = await wrong(open)
+  if (!together) looked.set(c, open)
+  return together
 }
 /** For `deadflow init`: whether the configuration of this commit works, with no model using the result.
  * An error means that it cannot be known here and now. */

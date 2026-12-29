@@ -51,25 +51,29 @@ export async function withServices<T>(s: Services, signal: AbortSignal, use: () 
 }
 
 export const door = 'deadflow-door'
+/** Where this Mac could see a website: on a port that is free now. */
+export async function address() {
+  const free = await new Promise<number>((done, fail) => {
+    const probe = createServer().on('error', fail).listen(0, '127.0.0.1', () => { const { port } = probe.address() as { port: number }; probe.close(() => done(port)) })
+  })
+  return `http://localhost:${free}`
+}
 /** Lets this Mac, and nobody else, reach one port of a service whose network is closed. Ours forwards what comes in; the code under test still cannot get out. */
-export async function withDoor(s: Services, app: string, port: number, signal: AbortSignal): Promise<Services> {
+export async function withDoor(s: Services & { url: string }, app: string, port: number, signal: AbortSignal): Promise<Services> {
   const r = await compose(s, ['config', '--format', 'json'], { signal })
   signal.throwIfAborted()
   if (r.code) throw Error('the Compose file cannot be read: ' + r.err.slice(-1000))
   const networks = Object.keys(JSON.parse(r.out).services?.[app]?.networks ?? {})
   if (!networks.length) throw Error(`the Compose file has no service ${app} with a network`)
-  const free = await new Promise<number>((done, fail) => {
-    const probe = createServer().on('error', fail).listen(0, '127.0.0.1', () => { const { port } = probe.address() as { port: number }; probe.close(() => done(port)) })
-  })
   const forward = `const net = require('node:net')
 net.createServer(a => { const b = net.connect(${port}, ${JSON.stringify(app)}); for (const [x, y] of [[a, b], [b, a]]) { x.on('error', () => y.destroy()); x.pipe(y) } }).listen(8080)`
   const extra = join(s.flow, '..', '..', door + '.json')
   writeFileSync(extra, JSON.stringify({
-    services: { [door]: { image: 'node:22-bookworm-slim', init: true, command: ['node', '-e', forward], ports: [`127.0.0.1:${free}:8080`], networks: [...networks, door],
+    services: { [door]: { image: 'node:22-bookworm-slim', init: true, command: ['node', '-e', forward], ports: [`127.0.0.1:${new URL(s.url).port}:8080`], networks: [...new Set([...networks, door])],
       healthcheck: { test: ['CMD', 'node', '-e', "require('node:net').connect(8080, () => process.exit(0)).on('error', () => process.exit(1))"], interval: '1s', retries: 30 } } },
     networks: { [door]: {} }
   }))
-  return { ...s, extra, url: `http://localhost:${free}` }
+  return { ...s, extra }
 }
 
 export const dockerAnswers = (signal: AbortSignal) => new Promise<boolean>(done => {
@@ -86,21 +90,40 @@ export async function confined(s: Services, signal: AbortSignal): Promise<string
   // YAML can also write a letter as an escape, or a word in two lines, which would hide those names.
   if (/\\[xuU]|\w\\\r?\n/.test(text)) return 'it cannot use escapes such as \\x or \\u, nor break a word with a backslash'
   if (brings) return `it cannot use "${brings[1]}"`
-  const r = await compose(s, ['--profile', '*', 'config', '--format', 'json'], { signal })
+  // Without --all-resources it leaves out what no service uses, and the cleanup removes that too.
+  const config = ['--profile', '*', 'config', '--all-resources', '--format', 'json'], r = await compose(s, config, { signal })
   signal.throwIfAborted()
   if (r.code) return 'Compose cannot read it: ' + r.err.slice(-1000)
   type Volume = { type: string, source?: string }
   type Service = Record<string, unknown> & { build?: Record<string, string>, volumes?: Volume[] }
-  const { services = {}, networks = {}, volumes = {}, ...others } = JSON.parse(r.out) as { services?: Record<string, Service>, networks?: Record<string, object>, volumes?: Record<string, object> }
+  type Named = Record<string, { /** The one it has in Docker, also when Compose chose it. */ name?: string } | null>
+  const { services = {}, networks = {}, volumes = {}, ...others } = JSON.parse(r.out) as { services?: Record<string, Service>, networks?: Named, volumes?: Named }
   const roots = [s.flow, s.checkout].map(f => realpathSync(f))
   // Where it really is: the project can have links to other places.
   const ours = (path: string) => { try { const real = realpathSync(path); return roots.some(f => real === f || real.startsWith(f + sep)) } catch { return false } }
   const given = (o: object) => Object.entries(o).filter(([, v]) => v !== null && v !== false).map(([k]) => k)
   for (const key of given(others)) if (key !== 'name' && !key.startsWith('x-')) return `it cannot use "${key}"`
   for (const [kind, all, known] of [['network', networks, ['name', 'internal', 'ipam']], ['volume', volumes, ['name']]] as const)
-    for (const [name, o] of Object.entries(all)) for (const key of given(o ?? {})) if (!(known as readonly string[]).includes(key)) return `the ${kind} ${name} cannot use "${key}"`
+    for (const [name, o] of Object.entries(all)) {
+      for (const key of given(o ?? {})) if (!(known as readonly string[]).includes(key)) return `the ${kind} ${name} cannot use "${key}"`
+      // Any other could be somebody else's, and the cleanup would remove it. a_b_c is the b_c of a, and also the c of a_b.
+      // But a_b.x_c is only of a: what comes before its second _ cannot be the name of a project.
+      const rest = o?.name?.startsWith(s.name + '_') ? o.name.slice(s.name.length + 1) : ''
+      let own = rest !== '' && !/^[a-z0-9_-]*_./.test(rest)
+      if (!own && rest === name) {
+        // Only Compose may choose one of those. Without normalizing, it shows just the names that the file gives;
+        // the default network is then missing, which its consistency check, already passed above, would not accept.
+        const raw = await compose(s, [...config, '--no-normalize', '--no-consistency'], { signal })
+        signal.throwIfAborted()
+        if (raw.code) return 'Compose cannot read it: ' + raw.err.slice(-1000)
+        const written = JSON.parse(raw.out)[kind + 's']?.[name]
+        own = written !== undefined && !written?.name
+      }
+      if (!own) return `the ${kind} ${name} cannot have the name "${o?.name ?? ''}", which could be of another project: leave out its "name", and Compose gives it one of this run`
+    }
   for (const [name, service] of Object.entries(services)) {
-    for (const key of given(service)) if (!plain.has(key)) return `the service ${name} cannot use "${key}"`
+    // The door is ours, and its port is the only one that is published.
+    for (const key of given(service)) if (!plain.has(key) && !(s.extra && name === door && key === 'ports')) return `the service ${name} cannot use "${key}"`
     for (const key of given(service.build ?? {})) if (!buildable.has(key)) return `the build of ${name} cannot use "${key}"`
     if (service.build && !ours(service.build.context ?? '')) return `the service ${name} has to build from DEADFLOW_CHECKOUT or DEADFLOW_PROJECT`
     if (service.build && !service.build.dockerfile_inline && !ours(resolve(service.build.context, service.build.dockerfile ?? 'Dockerfile'))) return `the Dockerfile of ${name} has to be a file in DEADFLOW_CHECKOUT or DEADFLOW_PROJECT`
