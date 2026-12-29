@@ -213,6 +213,14 @@ async function step(): Promise<boolean> {
     return true
   }
   if (!has('merged')) {
+    if (run.source) {
+      // It is a branch of the person's repository: they can have moved or deleted it since. What it holds may be theirs, so it is not put back here.
+      const branch = `refs/heads/deadflow/${run.id}`
+      let found = ''
+      try { found = git('show-ref', '--verify', '--hash', branch) } catch { /* it does not exist */ }
+      if (found !== head) throw Error(`the branch deadflow/${run.id} ${found ? `is at ${found}` : 'does not exist'}, and the approved commit is ${head}; ` +
+        `keep what you need from it in another branch, put it back with git -C '${run.source}' update-ref ${branch} ${head} and resume`)
+    }
     // The branch already holds it. Merging that into the person's own is theirs: they may have it open with changes.
     if (!run.source && git('rev-parse', 'main') !== head) git('update-ref', 'refs/heads/main', head, run.base)
     await emit('integration', 'flow', 'merged', head, run.source ? `the branch deadflow/${run.id}` : 'main of the working copy only')

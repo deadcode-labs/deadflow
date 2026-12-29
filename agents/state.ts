@@ -55,7 +55,7 @@ export function describe(id: string) {
       for_the_person: `Only the person can approve, in their own terminal. Show them this and never run it: ${cli} approve ${id} ${commit}`
     } : {}),
     ...(name === 'done' ? { result: note('pull_request.opened') ? `approved; pull request: ${note('pull_request.opened')}` : saved(id).source
-      ? `approved; it is in the branch deadflow/${id}. To bring it into yours: git -C '${repository(id)}' merge deadflow/${id}` : `approved and merged into main of ${repository(id)}; the original repository was not touched` } : {}),
+      ? `approved; it is in the branch deadflow/${id}. To bring it into yours: git -C '${repository(id)}' merge ${commit}` : `approved and merged into main of ${repository(id)}; the original repository was not touched` } : {}),
     ...(name === 'gave_up' ? { result: note('rounds.exhausted') } : {}),
     ...(name === 'stopped' ? { error: all.findLast(e => e.kind === 'error')?.note ?? all.at(-1)?.note, to_continue: `${cli} resume ${id}` } : {})
   }

@@ -182,7 +182,7 @@ In rare cases a result has no verdict before it: the engine died after keeping t
 | `merged` | `the branch deadflow/ID`. In runs from before worktrees, `main of the working copy only` |
 | `pull_request.opened` | URL of the pull request |
 
-**`integrated` is an intention, not a result.** It is saved before anything is touched, so an interrupted delivery can be continued. Wait for `merged` or `pull_request.opened` to say it was delivered. The pull request is only open: DeadFlow does not merge it, and nothing in the log says when someone does.
+**`integrated` is an intention, not a result.** It is saved before anything is touched, so an interrupted delivery can be continued. Wait for `merged` or `pull_request.opened` to say it was delivered. `merged` confirms that the branch was at the approved commit, its `commit`, just before it was saved; the branch can move later. Runs from before worktrees, and those delivered before this was checked, do not confirm it. The pull request is only open: DeadFlow does not merge it, and nothing in the log says when someone does.
 
 ### Refusals
 

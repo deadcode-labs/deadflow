@@ -106,7 +106,7 @@ A macOS notification says so, once for each version. A run that is resumed does 
 
 ### Delivery
 
-- **`merge`**: the approved version stays in the branch `deadflow/ID` of your repository. DeadFlow does not merge it into yours, and says the command that does.
+- **`merge`**: the approved version stays in the branch `deadflow/ID` of your repository. DeadFlow does not merge it into yours, and says the command that does, with the SHA of the approved commit. If the branch is no longer at that commit, or does not exist, nothing is delivered and [the attempt stops](#stopping-and-resuming).
 - **Pull request**: a branch with a single commit that has exactly the approved files, and a pull request into the branch the run started from. DeadFlow does not merge it. More in [Delivery](configuration.md#delivery).
 
 If it is interrupted, resuming finds what was already done and does not repeat it.
@@ -157,6 +157,7 @@ An attempt stops when something technical fails: a model's limit, the network, D
 - The stage that was interrupted starts again from the beginning.
 - A review or QA that had finished is not paid for twice, even if the other one was still running.
 - A pending approval stays pending.
+- If it stopped because the branch `deadflow/ID` was moved or deleted before delivery, put it back at the approved commit first. The error says how. DeadFlow does not move it, because it may hold your work. The approval and the checks still count.
 
 A run that ended, whether delivered, given up or cancelled, cannot be resumed.
 

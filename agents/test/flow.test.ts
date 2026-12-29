@@ -260,4 +260,37 @@ describe('flow', { concurrency: 5 }, () => {
       assert.deepEqual(git(t.source, 'ls-tree', '--name-only', commit).split('\n'), ['.deadflow', 'a.txt', 'work.txt'])
       assert.equal(t.events().at(-1)!.kind, 'run.finished')
     })
+
+  it('does not deliver a branch that was moved or deleted, and goes on once it is put back', async () => {
+    const t = setup('')
+    const run = t.cli('new', t.source, 'fix')
+    const { commit } = await t.until('approval.requested')
+    const branch = `refs/heads/deadflow/${t.id()}`, now = () => git(t.source, 'for-each-ref', '--format=%(objectname)', branch)
+    const stopped = (found: string, at: string) => {
+      assert.equal(t.events().at(-1)!.kind, 'attempt.failed')
+      assert.ok(!t.events().some(e => e.kind === 'merged'))
+      const { note } = t.events().findLast(e => e.kind === 'error')!
+      assert.ok(note.includes(`the approved commit is ${commit}`), note)
+      assert.ok(note.includes(found), note)
+      assert.equal(now(), at, 'the branch is left as the person had it')
+    }
+    const other = git(t.source, 'commit-tree', `${commit}^{tree}`, '-p', commit, '-m', 'mine')
+    git(t.source, 'update-ref', branch, other)
+    // A tag with the same name does not stand for the branch.
+    git(t.source, 'tag', `deadflow/${t.id()}`, commit)
+    const calls = t.read('calls.txt')
+    await t.cli('approve', t.id(), commit)
+    await run
+    stopped(`is at ${other}`, other)
+    // By now `integrated` is saved: resuming looks at the branch again.
+    git(t.source, 'update-ref', '-d', branch)
+    await t.cli('resume', t.id())
+    stopped('does not exist', '')
+    git(t.source, 'update-ref', branch, commit)
+    assert.equal(await t.cli('resume', t.id()), 0)
+    assert.deepEqual(t.events().slice(-2).map(e => e.kind), ['merged', 'run.finished'])
+    assert.equal(now(), commit)
+    assert.equal(t.read('calls.txt'), calls, 'nothing is paid for again')
+    assert.equal(t.events().filter(e => e.kind === 'approval.requested').length, 1)
+  })
 })
