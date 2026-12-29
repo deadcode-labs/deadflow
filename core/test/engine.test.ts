@@ -41,7 +41,8 @@ function complete(log: string, total: number) {
 
 describe('engine', { concurrency: 6 }, () => {
   it('delivers events live, and integrates only after a person approves this commit', async () => {
-    const t = setup(60, 25)
+    // Long enough for the answers to arrive before the last report, also on a busy Mac.
+    const t = setup(200, 25)
     const run = t.start()
     await until('hook sees QA', () => lines(`${t.log}.seen`).some(l => l.endsWith('qa.passed')))
     assert.equal(run.p.exitCode, null, 'the hook saw it while the agent was still working')
@@ -50,12 +51,12 @@ describe('engine', { concurrency: 6 }, () => {
     await until('integration refused', () => events(t.log).some(e => e.agent_n === 9))
     writeFileSync(`${t.log}.approve`, 'c2')
     assert.equal(await run.done, 0)
-    complete(t.log, 60)
+    complete(t.log, 200)
     const kind = (n: number) => events(t.log).find(e => e.agent_n === n).kind
     assert.equal(kind(6), 'report.refused', 'QA of an old commit')
     assert.equal(kind(8), 'report.refused', 'an agent approving itself')
     assert.equal(kind(9), 'integration.refused', 'no approval yet')
-    assert.equal(kind(60), 'integrated')
+    assert.equal(kind(200), 'integrated')
     const order = events(t.log).filter(e => ['decision.approved', 'integrated'].includes(e.kind))
     assert.deepEqual(order.map(e => [e.kind, e.commit]), [['decision.approved', 'c2'], ['integrated', 'c2']])
   })
@@ -75,9 +76,11 @@ describe('engine', { concurrency: 6 }, () => {
   for (let i = 0; i < 12; i++)
     it(`survives kill -9, round ${i}`, async () => {
       const t = setup(120, 4)
-      for (const wait of [150 + i * 37, 420 - i * 23]) {
+      for (const [kill, wait] of [150 + i * 37, 420 - i * 23].entries()) {
         const run = t.start()
         await sleep(wait)
+        // The first kill can land while the agent starts. By the second there has to be work to resume, also on a busy Mac.
+        if (kill) await until('work saved', () => lines(t.log).some(l => /"agent_n": ?[1-9]/.test(l)))
         run.p.kill('SIGKILL')
         await run.done
         await until('no orphans', () => allDead(t.pids), 3000)

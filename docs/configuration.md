@@ -239,7 +239,7 @@ A text file for someone who will use the result without seeing the code. Analysi
 
 ## Delivery
 
-**`"merge"`** leaves the approved version in the branch `deadflow/ID` of your repository. Merging it into yours is up to you: `git merge deadflow/ID`.
+**`"merge"`** leaves the approved version in the branch `deadflow/ID` of your repository. Merging it into yours is up to you: `git merge SHA`, with the full SHA of the approved commit, which DeadFlow shows.
 
 **A pull request** goes to the branch the run started from:
 

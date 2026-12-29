@@ -56,6 +56,7 @@ describe('cli', { concurrency: 5 }, () => {
     assert.ok(!t.has(id, 'decision.approved'))
     const yes = await t.typing('y', 'approve', id, t.commit(id))
     assert.equal(yes.code, 0, yes.out); assert.match(yes.out, /approved; it is in the branch deadflow/)
+    assert.match(yes.out, new RegExp(` merge ${t.commit(id)}\\b`))
     assert.equal(git(t.source, 'rev-parse', `deadflow/${id}`), t.commit(id))
     assert.match(await t.ok('diff', id), /\+round; feedback/, 'the change can still be seen')
     await t.refuses(/none is in the state "waits for you"/, 'approve')
