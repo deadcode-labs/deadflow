@@ -16,8 +16,14 @@ async function call(c: Context, name: string) {
   const times = readFileSync(file, 'utf8').split('\n').filter(l => l === name).length
   return (process.env.FAKE ?? '').split(',').filter(x => x.startsWith(name + ':'))[times - 1]?.split(':')[1] ?? 'passed'
 }
-const check = (name: string) => async (c: Context) => {
+/** Review and QA run at once, and what they notice is listed in the order they answer. With FAKE_NEARBY, review is always first. */
+async function reviewed(c: Context, commit: string) {
+  const saved = () => readFileSync(join(c.run.dir, 'events.jsonl'), 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l))
+  while (!saved().some(e => e.kind === 'review.verdict' && e.commit === commit)) await sleep(5, undefined, { signal: c.signal })
+}
+const check = (name: string) => async (c: Context, _a: unknown, commit: string) => {
   const verdict = await call(c, name) as Verdict['verdict']
+  if (name === 'qa' && process.env.FAKE_NEARBY) await reviewed(c, commit)
   const times = readFileSync(join(c.run.dir, 'calls.txt'), 'utf8').split('\n').filter(l => l === name).length
   appendFileSync(join(c.run.dir, `${name}-earlier.txt`), `<${c.earlier}>\n`)
   appendFileSync(join(c.run.dir, `${name}-weaker.txt`), `<${c.weaker}>\n`)

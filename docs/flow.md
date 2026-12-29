@@ -52,7 +52,7 @@ The checks and their order come from the project, by type of request. In `["test
 3. Makes a Git worktree of the repository in the run's folder, on a new branch `deadflow/ID`. Your files, your branch and your other worktrees stay as they are, and each run has its own, so several can work at once.
 4. Starts the engine, which outlives whoever asked.
 
-Uncommitted changes are not part of the run. DeadFlow warns about it.
+Uncommitted changes are not part of the run. DeadFlow warns about it, by the rules of `git status`, including what you chose to ignore in submodules. The hooks, the monitor and the filters that only the repository or a submodule configures do not run for this. A file that such a filter would leave as it was committed can therefore count as changed.
 
 ### Analysis
 
@@ -101,6 +101,8 @@ DeadFlow does not take the agent's word for it. It works out the result from the
 ### Approval
 
 The run waits, for as long as it takes, with the notices nobody rejected for. The person can approve, return it with a reason, or cancel. Approving is only for a person, from their own terminal. Returning and cancelling can also be asked for through the MCP server.
+
+`deadflow diff` and the page show the change in the same isolated way: the two versions are copied to a temporary repository and compared there, without the Git configuration of your repository or of your account. In the terminal, color and the pager still work; to choose the pager, use `GIT_PAGER` or `PAGER`, because `core.pager` is not read.
 
 A macOS notification says so, once for each version. A run that is resumed does not repeat it.
 

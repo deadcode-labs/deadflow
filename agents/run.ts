@@ -13,7 +13,8 @@ import { load } from './project.ts'
 const here = import.meta.dirname
 export const root = process.env.DEADFLOW_RUNS ?? join(homedir(), 'Library/Caches/DeadFlow/runs')
 
-const git = (at: string, ...args: string[]) => execFileSync('/usr/bin/git', ['-C', at, ...args], { env: guarded(at), encoding: 'utf8' }).trim()
+// Only the end of line that Git adds is taken off: the name of a folder can end in a space.
+const git = (at: string, ...args: string[]) => execFileSync('/usr/bin/git', ['-C', at, ...args], { env: guarded(at), encoding: 'utf8' }).replace(/\n$/, '')
 /** The repository itself, even from one of its worktrees, which can be gone before the run ends. */
 export function repositoryOf(folder: string) {
   const common = git(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir')

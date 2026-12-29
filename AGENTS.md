@@ -24,7 +24,7 @@ Each fact lives in one of them; link to it from the others. `notes/` and `work/`
 | `agents/kinds.ts`, `agents/compose.ts`, `agents/api-tools.ts` | Tests and QA on the version under test, for each kind of project. |
 | `agents/tools.ts`, `agents/kymo.ts`, `agents/simulator.ts` | What the tester uses: the tools DeadFlow brings, those a project declares, a private browser and a simulator of the run. |
 | `agents/swift.ts`, `agents/package.ts`, `agents/exec.ts` | Isolated Swift tests, packaging the test app and running programs with a clean environment. |
-| `agents/git.ts` | Git where agents write, without the programs that the person's repository configures. |
+| `agents/git.ts` | Git without the programs that the person's repository configures: where agents write, to see what is not committed, submodules included, and to compare two versions in a repository of its own, for the terminal and the page. |
 | `agents/accounts.ts` | Checks that Claude and Codex use the quota included in a personal subscription, before sending them the request. |
 | `agents/criteria.ts`, `agents/notices.ts`, `agents/weaker.ts` | Frozen criteria, notices and comparison of tests. `weakening.py` is an unchanged copy from ODD-H 0.22.0: change it there and copy it again. |
 | `agents/cli.ts`, `agents/mcp.ts`, `agents/state.ts`, `agents/run.ts` | Command and MCP server, shared state, creating runs and talking to the engine. |
@@ -57,6 +57,6 @@ node --test --test-timeout=60000 viewer/test/*.test.ts
 agents/node_modules/.bin/tsc -p agents/tsconfig.json
 ```
 
-Rebuild `core/build/deadflow` before testing changes in the engine. The suites use simulated agents and temporary folders. Run them separately, because the engine's recovery tests depend on timing. The restart tests in `agents/test/` need `pgrep` to be able to list processes. For an isolated manual test, `DEADFLOW_RUNS` changes the folder of the runs and `DEADFLOW_PARTS` allows using `agents/test/fake.ts`; the README has a complete example.
+Rebuild `core/build/deadflow` before testing changes in the engine. The suites use simulated agents and temporary folders. Run them separately, because the engine's recovery tests depend on timing. The restart tests in `agents/test/` need `pgrep` to be able to list processes. Where no terminal can be opened, the test of `deadflow diff` in a terminal is reported as skipped: its color, pager and Ctrl-C are then not tested. For an isolated manual test, `DEADFLOW_RUNS` changes the folder of the runs and `DEADFLOW_PARTS` allows using `agents/test/fake.ts`; the README has a complete example.
 
 A real run spends the person's Claude and Codex subscriptions and needs, depending on the project, Swift, Fingertip, Kymo or Docker Compose. Delivery by pull request uses their Git and `gh` credentials. `agents/test/judge.ts RUN_ID COMMIT...` also calls the real reviewer: it shows how it judges known commits before its instructions are changed.

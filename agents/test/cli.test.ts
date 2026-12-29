@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -37,6 +37,9 @@ function setup(env: Record<string, string> = {}, declared?: null) {
       for (;;) { try { execFileSync('pgrep', ['-f', `build/deadflow ${log}`]) } catch { return } await sleep(20) }
     } }
 }
+
+/** The repositories made to compare that are still there. */
+const left = (temporary: string) => readdirSync(temporary).filter(f => f.startsWith('deadflow-diff-'))
 
 describe('cli', { concurrency: 5 }, () => {
   it('goes from the request to the merge, and only a yes in a terminal approves', async () => {
@@ -105,6 +108,59 @@ describe('cli', { concurrency: 5 }, () => {
     await t.ok('cancel', c)
     assert.ok(!existsSync(join(t.root, c, 'repo')))
     assert.doesNotMatch(git(t.source, 'worktree', 'list') + git(t.source, 'branch'), new RegExp(c))
+  })
+
+  it('starts from a folder whose name ends in a space, and warns only if something is not committed', async () => {
+    const t = setup(), inner = createSource(join(t.root, 'inner')), repo = t.source + ' '
+    git(t.source, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', inner, 'sub'); git(t.source, 'commit', '-qm', 'submodule')
+    renameSync(t.source, repo)
+    const start = async () => { const out = await t.ok('new', repo, 'fix'); await t.ok('cancel', out.split(' ')[0]); return out }
+    assert.doesNotMatch(await start(), /uncommitted/)
+    writeFileSync(join(repo, 'sub/a.txt'), 'edited\n'); assert.match(await start(), /uncommitted/)
+    git(join(repo, 'sub'), 'checkout', '-q', '--', 'a.txt'); assert.doesNotMatch(await start(), /uncommitted/)
+    writeFileSync(join(repo, 'a.txt'), 'edited\n'); assert.match(await start(), /uncommitted/)
+  })
+
+  it('the change can be redirected: only its text, by nothing the repository configures, and nothing stays', async () => {
+    const temporary = mkdtempSync(join(tmpdir(), 'deadflow-cli-tmp-')), t = setup({ TMPDIR: temporary })
+    const id = await t.start(t.source, 'fix')
+    await t.ok('watch', id)
+    const ran = join(t.root, 'ran'), script = join(t.root, 'mark.sh')
+    writeFileSync(script, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 })
+    git(t.source, 'config', 'color.ui', 'always'); git(t.source, 'config', 'diff.external', script)
+    const blob = git(t.source, 'rev-parse', `${t.commit(id)}:work.txt`).slice(0, 7)
+    assert.match(await t.ok('diff', id), new RegExp(`^diff --git a/work\\.txt b/work\\.txt\nnew file mode 100644\nindex 0{7}\\.\\.${blob}\n--- /dev/null\n\\+\\+\\+ b/work\\.txt\n@@ -0,0 \\+1 @@\n\\+round; feedback: [^\n\x1b]*\n$`))
+    assert.ok(!existsSync(ran)); assert.deepEqual(left(temporary), [])
+    assert.equal(await t.ok('diff', id, t.commit(id).slice(0, 8)), await t.ok('diff', id))
+    for (const other of [git(t.source, 'rev-parse', 'HEAD'), t.commit(id).slice(0, 6), '']) await t.refuses(/has no version/, 'diff', id, other)
+  })
+
+  it('shows the change of a repository that names its objects with SHA-256', async () => {
+    const t = setup()
+    rmSync(join(t.source, '.git'), { recursive: true })
+    git(t.source, 'init', '-q', '-b', 'main', '--object-format=sha256'); git(t.source, 'add', '-A'); git(t.source, 'commit', '-qm', 'base')
+    const id = await t.start(t.source, 'fix')
+    await t.ok('watch', id)
+    assert.equal(t.commit(id).length, 64)
+    assert.match(await t.ok('diff', id), /^diff --git a\/work\.txt b\/work\.txt\n[^]*\n\+round; feedback/)
+  })
+
+  it('in a terminal the change has color and a pager, and Ctrl-C removes nothing until the pager ends', async context => {
+    const temporary = mkdtempSync(join(tmpdir(), 'deadflow-cli-tmp-'))
+    const [pager, shown, held] = ['pager.sh', 'shown', 'held'].map(f => join(temporary, f))
+    // Like less, it stays after Ctrl-C. It keeps what it was given, and says whether it wrote to a terminal and what was still there when it ended.
+    writeFileSync(pager, `#!/bin/sh\ntrap '' INT\ntee '${shown}'\n[ -t 1 ] && echo terminal > '${held}'\necho PAGING\nread answer < /dev/tty\nls '${temporary}' >> '${held}'\n`, { mode: 0o755 })
+    const t = setup({ TMPDIR: temporary, GIT_PAGER: pager, TERM: 'xterm' }), id = await t.start(t.source, 'fix')
+    await t.ok('watch', id)
+    // After an error in what -c gives it, expect would still end with 0.
+    const r = await t.exec('/usr/bin/expect', ['-c', `if {[catch {set timeout 20; set paged 0; spawn -noecho {${t.command}} diff ${id};
+      expect PAGING {set paged 1; send "\\003"; after 1000; send "\\r"}; if {!$paged} {error "the pager did not start"}; expect eof; wait} why]} {puts stderr $why; exit 9}; exit 0`])
+    // A sandbox can allow no terminals. Then nothing was tried, which is not a pass; any other error is a failure.
+    if (r.code === 9 && r.err.startsWith('The system has no more ptys')) return context.skip('NOT TESTED: no terminal can be opened here, so color, pager and Ctrl-C were not tried')
+    const said = `expect said: ${r.err}${r.out}`
+    assert.equal(r.code, 0, said); assert.ok(existsSync(held), said)
+    assert.match(readFileSync(shown, 'utf8'), /\x1b\[32m\+/)
+    assert.match(readFileSync(held, 'utf8'), /^terminal\n[^]*deadflow-diff-/); assert.deepEqual(left(temporary), [])
   })
 
   it('does not take a mistake for an order', async () => {

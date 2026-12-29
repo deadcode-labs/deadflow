@@ -1,10 +1,11 @@
 // What a run is doing, read from its log, and what a person can answer. The command and the MCP server share it.
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { answers, told } from './criteria.ts'
 import type { Run } from './flow.ts'
+import { git, uncommitted } from './git.ts'
 import { notices, type Event } from './notices.ts'
 import { answer, create, root, start, tidy } from './run.ts'
 
@@ -38,7 +39,9 @@ export function describe(id: string) {
   const rejected = all.filter(e => e.commit !== commit && (['tests.failed', 'decision.returned'].includes(e.kind) || /\.verdict$/.test(e.kind) && e.note.startsWith('failed')))
     .map(e => `${e.commit.slice(0, 8)} ${e.kind === 'decision.returned' ? 'person' : e.stage}: ${e.note.split(/\n(?:MET|SEEN): /)[0].slice(0, 600)}`)
   const alive = !ended && running(id)
-  const cli = `node ${join(import.meta.dirname, 'cli.ts')}`
+  const file = join(import.meta.dirname, 'cli.ts')
+  // To be pasted in a shell, wherever DeadFlow is installed.
+  const cli = `node ${/^[\w@%+=:,./-]+$/.test(file) ? file : `'${file.replaceAll("'", `'\\''`)}'`}`
   const delivery = saved(id).flow?.delivery, target = typeof delivery === 'object' ? delivery : undefined
   const folder = join(root, id, 'apps', commit.slice(0, 8))
   const app = commit && existsSync(folder) ? readdirSync(folder).find(f => f.endsWith('.app')) : undefined
@@ -50,7 +53,7 @@ export function describe(id: string) {
     tests: note('tests.failed') ?? note('tests.passed'), review: note('review.verdict'), qa: note('qa.verdict'),
     ...(name === 'waiting_for_person' ? {
       know_before_deciding: notices(all, commit) || undefined, app: app && join(folder, app),
-      see_the_change: `git -C '${repository(id)}' diff ${saved(id).base} ${commit}`,
+      see_the_change: `${cli} diff ${id} ${commit}`,
       approving: target ? `opens a pull request into ${saved(id).branch} of ${target.repository}` : saved(id).source ? `leaves it in the branch deadflow/${id} of ${repository(id)}, for you to merge` : 'merges it into main of the working copy only',
       for_the_person: `Only the person can approve, in their own terminal. Show them this and never run it: ${cli} approve ${id} ${commit}`
     } : {}),
@@ -81,9 +84,8 @@ export function runs() {
   return existsSync(root) ? readdirSync(root).filter(d => existsSync(join(root, d, 'run.json'))).sort((a, b) => time(b) - time(a)) : []
 }
 export async function ask(repo: string, request: string) {
-  const git = (...args: string[]) => execFileSync('/usr/bin/git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  const from = `${git('rev-parse', '--abbrev-ref', 'HEAD')} at ${git('rev-parse', '--short', 'HEAD')}`
-  const dirty = git('status', '--porcelain') !== ''
+  const from = `${git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])} at ${git(repo, ['rev-parse', '--short', 'HEAD'])}`
+  const dirty = uncommitted(repo)
   const id = create(repo, request)
   await outcome(id, 0, ['run.created'])
   return { id, from, ...(dirty ? { warning: 'The repository has uncommitted changes; the run does not include them.' } : {}) }
