@@ -1,0 +1,16 @@
+services:
+  web:
+    build:
+      context: ${DEADFLOW_CHECKOUT:?}
+      dockerfile: ${DEADFLOW_PROJECT:?}/Dockerfile
+    init: true
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/runs').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 40
+
+networks:
+  default:
+    internal: true

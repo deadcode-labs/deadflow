@@ -1,0 +1,13 @@
+{
+  "about": "DeadFlow, an engine in Blood with a command, an MCP server and a read-only web page in TypeScript that take changes on a repository from request to delivery.",
+  "read": ["AGENTS.md"],
+  "flows": {
+    "bug": ["tests", "review", "qa", "approval"],
+    "feature": ["tests", "review", "qa", "approval"],
+    "task": ["tests", "review", "approval"]
+  },
+  "tests": { "kind": "script", "run": ".deadflow/check" },
+  "network": true,
+  "qa": { "kind": "web", "file": "compose.yml", "guide": "qa.md", "app": "web", "port": 8080 },
+  "delivery": { "kind": "pull-request", "repository": "deadcode-labs/deadflow" }
+}

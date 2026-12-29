@@ -1,0 +1,80 @@
+#!/bin/bash
+# The verification in AGENTS.md, inside DeadFlow's sandbox. What it installs stays in .build and agents/node_modules between versions.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+build="$PWD/.build"
+mkdir -p "$build"
+
+# DeadFlow starts this with Git settings for its own use. The tests of delivery act as a person's terminal, which has none:
+# the names would win over the author they configure, and literal paths would break the ":(top,exclude)" of agents/deliver.ts.
+unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_LITERAL_PATHSPECS
+
+# Node 24.12 or later.
+found=
+for dir in /opt/homebrew/opt/node@24/bin /opt/homebrew/opt/node/bin /usr/local/bin; do
+  if [ -x "$dir/node" ] && "$dir/node" -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 24 || a === 24 && b >= 12 ? 0 : 1)' 2>/dev/null; then
+    export PATH="$dir:$PATH"; found=1; break
+  fi
+done
+[ -n "$found" ] || { echo 'error: Node 24.12 or later was not found in Homebrew or /usr/local/bin'; exit 1; }
+
+if [ ! -d agents/node_modules ] || ! cmp -s agents/package-lock.json "$build/installed-lock.json"; then
+  # Homebrew's npm command links to a folder the sandbox cannot read; the same npm is also next to its Node.
+  prefix="$(dirname "$(dirname "$(node -p 'fs.realpathSync(process.execPath)')")")"
+  npm=(npm)
+  for file in "$prefix/libexec/lib/node_modules/npm/bin/npm-cli.js" "$prefix/lib/node_modules/npm/bin/npm-cli.js"; do
+    if [ -r "$file" ]; then npm=(node "$file"); break; fi
+  done
+  (cd agents && NODE_EXTRA_CA_CERTS=/etc/ssl/cert.pem "${npm[@]}" ci --ignore-scripts --no-audit --no-fund --cache "$build/npm")
+  cp agents/package-lock.json "$build/installed-lock.json"
+fi
+
+# Blood, with its own installer, as in the README.
+blood="$build/blood-0.0.23"
+if [ ! -x "$blood/.blood/bin/blood" ]; then
+  mkdir -p "$blood"
+  curl -fsSL https://github.com/anomalyco/blood/raw/v0.0.23/tools/install/install.sh -o "$blood/install.sh"
+  HOME="$blood" sh "$blood/install.sh" --version 0.0.23
+fi
+export PATH="$blood/.blood/bin:$PATH"
+
+failed=0
+suite() {
+  local name="$1" log="$build/suite.log"; shift
+  if "$@" > "$log" 2>&1; then echo "== $name: passed"; return; fi
+  failed=1
+  echo "== $name: FAILED"
+  if grep -q 'failing tests:' "$log"; then
+    { grep -E '^ *✖ ' "$log" | sort -u | head -n 30; sed -n '/failing tests:/,$p' "$log" | head -c 2400; } || true
+  else tail -n 40 "$log"; fi
+  echo
+}
+in_core() { (cd core && "$@"); }
+
+# The compiler does not bring "verify", the test dependency in core/package.lock. The home is new each time, so this is too.
+# What is tested has to be what the project pinned: if fetching changes the lock, it stops here and shows how.
+cp core/package.lock "$build/pinned.lock"
+in_core blood pkg fetch
+diff -u "$build/pinned.lock" core/package.lock || { echo 'error: blood pkg fetch changed core/package.lock'; exit 1; }
+
+suite 'core model' in_core blood test
+mkdir -p core/build
+in_core blood build deadflow.main -o build/deadflow
+
+suite 'engine' node --test --test-timeout=60000 core/test/engine.test.ts
+# Left out because they cannot run in this sandbox: macOS allows no sandbox inside another,
+# nor writing in the system's temporary folder, and the two of the command need a terminal of their own.
+suite 'agents' node --test --test-timeout=60000 \
+  --test-skip-pattern='^project code cannot read or write outside its copy' \
+  --test-skip-pattern='^a project that asks for the network gets it' \
+  --test-skip-pattern="^in the system's temporary folder, only what" \
+  --test-skip-pattern='^a long report starts with the tests that failed' \
+  --test-skip-pattern='^only a named failure is blamed on the code' \
+  --test-skip-pattern='^packaging$' \
+  --test-skip-pattern='^results of other kinds$' \
+  --test-skip-pattern='goes from the request to the merge, and only a yes in a terminal approves' \
+  --test-skip-pattern='sends back, approves and cancels with the engine stopped' \
+  agents/test/*.test.ts
+suite 'viewer' node --test --test-timeout=60000 viewer/test/*.test.ts
+suite 'types' agents/node_modules/.bin/tsc -p agents/tsconfig.json
+exit "$failed"
